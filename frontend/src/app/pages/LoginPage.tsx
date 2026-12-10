@@ -1,13 +1,27 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { useNavigate } from "react-router";
+import { Navigate, useLocation, useNavigate } from "react-router";
+import { confirmSignIn } from "aws-amplify/auth";
 import { Eye, EyeOff, Moon, Sun } from "lucide-react";
-import { useAuth, UserRole } from "../../context/AuthContext";
+import { useAuth } from "../../context/AuthContext";
+import { isPathAllowedForRole, roleDashboards } from "../../components/ProtectedRoute";
+
+function friendlyAuthError(err: unknown): string {
+  const name = (err as { name?: string })?.name;
+  if (name === "NotAuthorizedException" || name === "UserNotFoundException") return "Incorrect email or password.";
+  if (name === "InvalidPasswordException") return "That password does not meet the requirements. Try a longer, more complex one.";
+  if (name === "LimitExceededException" || name === "TooManyRequestsException") return "Too many attempts. Please wait a moment and try again.";
+  return "Unable to sign in right now. Please try again.";
+}
 
 
 
 export function LoginPage() {
   const navigate = useNavigate();
-  const { login } = useAuth();
+  const location = useLocation();
+  const { login, completeSignIn, user, isLoading: authLoading } = useAuth();
+  const [needsNewPassword, setNeedsNewPassword] = useState(false);
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -24,30 +38,74 @@ export function LoginPage() {
     localStorage.setItem("theme", theme);
   }, [theme]);
 
+  const resolveTarget = (role: string | null) => {
+    const from = (location.state as { from?: { pathname?: string; search?: string } } | null)?.from;
+    const dashboard = role ? roleDashboards[role] : undefined;
+    if (!role || !dashboard) return null;
+    return from?.pathname && isPathAllowedForRole(from.pathname, role)
+      ? `${from.pathname}${from.search ?? ""}`
+      : dashboard;
+  };
+
+  const goToDashboard = (role: string | null) => {
+    const target = resolveTarget(role);
+    if (target) navigate(target, { replace: true });
+    else setError("Your account has no portal access. Please contact the parish office.");
+  };
+
   const handleLogin = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setIsLoading(true);
     setError(null);
 
     try {
-      const role = await login(email.trim(), password);
+      const result = await login(email.trim(), password);
 
-      if (role === UserRole.REQUESTER) {
-        navigate("/requester");
-      } else if (role === UserRole.PARISH_SECRETARY) {
-        navigate("/approver");
-      } else if (role === UserRole.ADMIN || role === UserRole.PARISH_PRIEST) {
-        navigate("/admin");
+      if (result.status === "done") {
+        goToDashboard(result.role);
+      } else if (result.step === "CONFIRM_SIGN_IN_WITH_NEW_PASSWORD_REQUIRED") {
+        setNeedsNewPassword(true);
       } else {
-        navigate("/");
+        setError("This account needs an extra sign-in step that this portal does not support. Please contact the parish office.");
       }
     } catch (loginError) {
-      const message = loginError instanceof Error ? loginError.message : "Unable to sign in";
-      setError(message);
+      setError(friendlyAuthError(loginError));
     } finally {
       setIsLoading(false);
     }
   };
+
+  const handleNewPassword = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    setError(null);
+
+    if (newPassword.length < 8) {
+      setError("New password must be at least 8 characters.");
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setError("Passwords do not match.");
+      return;
+    }
+
+    setIsLoading(true);
+    try {
+      const result = await confirmSignIn({ challengeResponse: newPassword });
+      if (!result.isSignedIn) {
+        setError("Unable to finish sign-in. Please contact the parish office.");
+        return;
+      }
+      goToDashboard(await completeSignIn(email.trim()));
+    } catch (err) {
+      setError(friendlyAuthError(err));
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  if (!authLoading && user && !needsNewPassword) {
+    return <Navigate to={resolveTarget(user.role) ?? "/"} replace />;
+  }
 
   return (
     <div className="min-h-screen bg-white dark:bg-[#030712] flex items-center justify-center p-4 text-zinc-900 dark:text-zinc-100">
@@ -64,7 +122,7 @@ export function LoginPage() {
           <div className="absolute top-0 left-0 w-64 h-64 bg-emerald-500/5 rounded-full blur-3xl pointer-events-none" />
           <div className="flex items-center justify-center gap-2">
             <img src="/logo.png" alt="San Pedro Cathedral Logo" className="w-5 h-5 object-contain" />
-            <span className="text-[10px] font-black uppercase tracking-widest text-white dark:text-white">San Pedro Cathedral</span>
+            <span className="text-xs font-black uppercase tracking-widest text-white dark:text-white">San Pedro Cathedral</span>
           </div>
 
           <div className="w-full max-w-[210px] mx-auto aspect-square bg-white rounded-full p-4 relative flex flex-col justify-center items-center shadow-2xl border-4 border-amber-400">
@@ -73,7 +131,7 @@ export function LoginPage() {
 
           <div className="space-y-1">
             <p className="text-xs font-bold text-amber-400">Archdiocese of Davao</p>
-            <p className="text-[9px] text-zinc-500 dark:text-zinc-400">Official scheduling gatekeeper interface</p>
+            <p className="text-xs text-blue-100">Parish venue booking and approvals</p>
           </div>
         </div>
 
@@ -90,6 +148,25 @@ export function LoginPage() {
               </p>
             ) : null}
 
+            {needsNewPassword ? (
+            <form onSubmit={handleNewPassword} className="space-y-4">
+              <div>
+                <h2 className="text-sm font-bold text-zinc-900 dark:text-zinc-100">Set a new password</h2>
+                <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">Your account was created by an administrator. Choose a new password (at least 8 characters) to continue.</p>
+              </div>
+              <div>
+                <label htmlFor="new-password" className="block text-xs text-zinc-500 dark:text-zinc-400 uppercase tracking-wider mb-1">New password</label>
+                <input id="new-password" type="password" autoComplete="new-password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} minLength={8} maxLength={256} required className="w-full bg-zinc-50 dark:bg-[#18181b] border border-zinc-200 dark:border-zinc-800 rounded-xl px-4 py-2.5 text-sm text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-1 focus:ring-[#0F3B8C]" />
+              </div>
+              <div>
+                <label htmlFor="confirm-password" className="block text-xs text-zinc-500 dark:text-zinc-400 uppercase tracking-wider mb-1">Confirm new password</label>
+                <input id="confirm-password" type="password" autoComplete="new-password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} minLength={8} maxLength={256} required className="w-full bg-zinc-50 dark:bg-[#18181b] border border-zinc-200 dark:border-zinc-800 rounded-xl px-4 py-2.5 text-sm text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-1 focus:ring-[#0F3B8C]" />
+              </div>
+              <button type="submit" disabled={isLoading} className="w-full bg-[#0F3B8C] text-white hover:bg-[#0d3380] rounded-xl px-4 py-2.5 text-sm font-semibold transition-colors duration-150 disabled:opacity-70 disabled:cursor-not-allowed">
+                {isLoading ? "Saving..." : "Set password and continue"}
+              </button>
+            </form>
+            ) : (
             <form onSubmit={handleLogin} className="space-y-4">
               <div>
                 <label htmlFor="email" className="block text-xs text-zinc-500 dark:text-zinc-400 uppercase tracking-wider mb-1">
@@ -110,14 +187,9 @@ export function LoginPage() {
               </div>
 
               <div>
-                <div className="flex justify-between items-center mb-1">
-                  <label htmlFor="password" className="block text-xs text-zinc-500 dark:text-zinc-400 uppercase tracking-wider">
-                    Password
-                  </label>
-                  <button type="button" className="text-[11px] text-[#00A859] hover:text-[#009950] dark:hover:text-[#00bf65] hover:underline font-bold transition-colors duration-150">
-                    Forgot?
-                  </button>
-                </div>
+                <label htmlFor="password" className="block text-xs text-zinc-500 dark:text-zinc-400 uppercase tracking-wider mb-1">
+                  Password
+                </label>
                 <div className="relative">
                   <input
                     id="password"
@@ -147,7 +219,9 @@ export function LoginPage() {
               >
                 {isLoading ? "Verifying parish credentials..." : "Continue to Portal"}
               </button>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400">Forgot your password? Contact the parish office.</p>
             </form>
+            )}
           </div>
         </div>
       </div>

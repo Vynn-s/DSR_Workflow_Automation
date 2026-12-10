@@ -26,7 +26,7 @@ export function PageHeader({ title, description, actions, breadcrumbs }: PageHea
 
 export function Breadcrumbs({ items }: { items: Array<{ label: string; to?: string }> }) {
   return (
-    <nav className="flex items-center gap-2 overflow-x-auto text-xs text-zinc-400 dark:text-zinc-500" aria-label="Breadcrumb">
+    <nav className="flex items-center gap-2 overflow-x-auto text-xs text-zinc-500 dark:text-zinc-400" aria-label="Breadcrumb">
       {items.map((item, index) => (
         <span key={`${item.label}-${index}`} className="flex items-center gap-2 whitespace-nowrap">
           {item.to ? <Link to={item.to} className="hover:text-zinc-700 dark:hover:text-zinc-300 transition-colors duration-150">{item.label}</Link> : <span>{item.label}</span>}
@@ -44,7 +44,7 @@ export function EmptyState({ icon: Icon, title, description, action }: { icon: L
         <Icon className="h-10 w-10 text-zinc-400" />
       </div>
       <h3 className="text-sm font-medium text-zinc-900 dark:text-zinc-100">{title}</h3>
-      <p className="mt-1 max-w-sm text-xs leading-relaxed text-zinc-400 dark:text-zinc-500">{description}</p>
+      <p className="mt-1 max-w-sm text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">{description}</p>
       {action ? <div className="mt-5">{action}</div> : null}
     </div>
   );

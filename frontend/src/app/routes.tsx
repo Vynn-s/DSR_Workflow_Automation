@@ -1,4 +1,4 @@
-import { createBrowserRouter } from "react-router";
+import { createBrowserRouter, Navigate } from "react-router";
 import { LoginPage } from "./pages/LoginPage";
 import { RequesterDashboard } from "./pages/RequesterDashboard";
 import { BookingRequestForm } from "./pages/BookingRequestForm";
@@ -58,6 +58,10 @@ export const router = createBrowserRouter([
         element: <ApproverDashboard />,
       },
       {
+        path: "notifications",
+        element: <NotificationCenter />,
+      },
+      {
         path: "availability",
         element: <VenueAvailability />,
       },
@@ -77,6 +81,10 @@ export const router = createBrowserRouter([
         element: <AdminDashboard />,
       },
       {
+        path: "notifications",
+        element: <NotificationCenter />,
+      },
+      {
         path: "audit-log",
         element: <AuditLogPage />,
       },
@@ -87,5 +95,9 @@ export const router = createBrowserRouter([
         ],
       },
     ],
+  },
+  {
+    path: "*",
+    element: <Navigate to="/login" replace />,
   },
 ]);

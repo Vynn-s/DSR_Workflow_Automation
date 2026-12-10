@@ -1,8 +1,11 @@
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router";
-import { ArrowLeft, Bell, CheckCircle2, XCircle, Clock, Trash2, Check, FileEdit } from "lucide-react";
+import { toast } from "sonner";
+import { Bell, CheckCircle2, XCircle, Clock, Trash2, Check, FileEdit } from "lucide-react";
 import api from "../../lib/api";
 import { formatRequestId } from "../../lib/requestId";
+import { useAuth } from "../../context/AuthContext";
+import { roleDashboards } from "../../components/ProtectedRoute";
+import { EmptyState, PageHeader, SkeletonRows } from "../components/ui/page";
 
 interface Notification {
   id: string;
@@ -28,7 +31,8 @@ function formatTime(value: string) {
 }
 
 export function NotificationCenter() {
-  const navigate = useNavigate();
+  const { user } = useAuth();
+  const dashboardPath = (user && roleDashboards[user.role]) || "/login";
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [filter, setFilter] = useState<"all" | "unread">("all");
@@ -84,6 +88,7 @@ export function NotificationCenter() {
     } catch {
       setNotifications((current) => current.map((item) => item.id === id ? { ...item, read: false } : item));
       setUnreadCount((current) => current + 1);
+      toast.error("Could not mark the notification as read.");
     }
   };
 
@@ -98,6 +103,7 @@ export function NotificationCenter() {
     } catch {
       setNotifications(previousNotifications);
       setUnreadCount(previousUnreadCount);
+      toast.error("Could not mark all notifications as read.");
     }
   };
 
@@ -113,6 +119,7 @@ export function NotificationCenter() {
     } catch {
       setNotifications(previousNotifications);
       setUnreadCount(previousUnreadCount);
+      toast.error("Could not delete the notification.");
     }
   };
 
@@ -122,11 +129,11 @@ export function NotificationCenter() {
         return <CheckCircle2 className="w-6 h-6 text-[#00A859]" />;
       case "rejected":
       case "cancelled":
-        return <XCircle className="w-6 h-6 text-red-400" />;
+        return <XCircle className="w-6 h-6 text-red-600 dark:text-red-400" />;
       case "revision":
-        return <FileEdit className="w-6 h-6 text-amber-300" />;
+        return <FileEdit className="w-6 h-6 text-amber-600 dark:text-amber-300" />;
       case "submitted":
-        return <Clock className="w-6 h-6 text-blue-300" />;
+        return <Clock className="w-6 h-6 text-blue-700 dark:text-blue-300" />;
       default:
         return <Bell className="w-6 h-6 text-zinc-500 dark:text-zinc-400" />;
     }
@@ -150,19 +157,11 @@ export function NotificationCenter() {
   return (
     <div>
       <div className="mb-8">
-        <button
-          onClick={() => navigate("/requester")}
-          className="flex items-center gap-2 text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 mb-4 transition-colors duration-150"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          Back to Dashboard
-        </button>
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-          <div>
-            <h1 className="text-2xl font-black text-zinc-900 dark:text-zinc-100 mb-2 tracking-tight">Notification Center</h1>
-            <p className="text-xs text-zinc-500 dark:text-zinc-400">Stay updated on your DSR requests and approvals</p>
-          </div>
-          {unreadCount > 0 && (
+        <PageHeader
+          title="Notification Center"
+          description="Stay updated on your DSR requests and approvals"
+          breadcrumbs={[{ label: "Dashboard", to: dashboardPath }, { label: "Notifications" }]}
+          actions={unreadCount > 0 ? (
             <button
               onClick={markAllAsRead}
               className="flex items-center gap-2 border border-zinc-300 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300 bg-transparent rounded-xl px-4 py-2.5 text-sm hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-zinc-100 transition-colors duration-150"
@@ -170,8 +169,8 @@ export function NotificationCenter() {
               <Check className="w-4 h-4" />
               Mark all as read
             </button>
-          )}
-        </div>
+          ) : undefined}
+        />
       </div>
 
       <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -182,7 +181,7 @@ export function NotificationCenter() {
           </div>
           <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950/60 px-4 py-2">
             <p className="text-xs text-zinc-500 dark:text-zinc-400">Unread</p>
-            <p className="text-2xl font-semibold text-blue-300">{unreadCount}</p>
+            <p className="text-2xl font-semibold text-blue-700 dark:text-blue-300">{unreadCount}</p>
           </div>
         </div>
 
@@ -194,9 +193,9 @@ export function NotificationCenter() {
 
       <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950/60 overflow-hidden">
         {isLoading ? (
-          <div className="p-12 text-center text-sm font-semibold text-zinc-400 dark:text-zinc-500">Loading notifications...</div>
+          <div className="p-4"><SkeletonRows rows={4} /></div>
         ) : loadError ? (
-          <div className="p-12 text-center text-sm font-semibold text-red-400">{loadError}</div>
+          <div className="p-12 text-center text-sm font-semibold text-red-600 dark:text-red-400" role="alert">{loadError}</div>
         ) : filteredNotifications.length > 0 ? (
           <div className="divide-y divide-zinc-200 dark:divide-zinc-800">
             {filteredNotifications.map((notification) => (
@@ -208,7 +207,7 @@ export function NotificationCenter() {
                       <div className="flex-1">
                         <div className="flex items-center gap-2 mb-1">
                           <h3 className="font-semibold text-zinc-900 dark:text-zinc-100">{notification.title}</h3>
-                          {!notification.read && <span className="w-2 h-2 bg-blue-300 rounded-full" />}
+                          {!notification.read && <span className="w-2 h-2 bg-blue-600 dark:bg-blue-300 rounded-full" />}
                         </div>
                         <p className="text-sm text-zinc-600 dark:text-zinc-300">{notification.message}</p>
                         {notification.requestId && <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">Request: <span className="font-medium">{formatRequestId(notification.requestId)}</span></p>}
@@ -223,12 +222,12 @@ export function NotificationCenter() {
 
                     <div className="flex gap-2">
                       {!notification.read && (
-                        <button onClick={() => markAsRead(notification.id)} className="flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-blue-500 dark:text-blue-300 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-zinc-100 rounded-md transition-colors duration-150">
+                        <button onClick={() => markAsRead(notification.id)} className="flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-blue-700 dark:text-blue-300 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-zinc-100 rounded-md transition-colors duration-150">
                           <Check className="w-3.5 h-3.5" />
                           Mark as read
                         </button>
                       )}
-                      <button onClick={() => deleteNotification(notification.id)} className="flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-red-400 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-zinc-100 rounded-md transition-colors duration-150">
+                      <button onClick={() => deleteNotification(notification.id)} className="flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-red-600 dark:text-red-400 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-zinc-100 rounded-md transition-colors duration-150">
                         <Trash2 className="w-3.5 h-3.5" />
                         Delete
                       </button>
@@ -239,13 +238,11 @@ export function NotificationCenter() {
             ))}
           </div>
         ) : (
-          <div className="p-12 text-center">
-            <div className="inline-flex items-center justify-center w-16 h-16 bg-zinc-100 dark:bg-zinc-900 rounded-full mb-4">
-              <Bell className="w-8 h-8 text-zinc-500 dark:text-zinc-400" />
-            </div>
-            <p className="text-zinc-900 dark:text-zinc-100 font-medium">No {filter === "unread" ? "unread " : ""}notifications</p>
-            <p className="text-zinc-500 dark:text-zinc-400 text-sm mt-1">{filter === "unread" ? "You're all caught up!" : "You don't have any notifications yet"}</p>
-          </div>
+          <EmptyState
+            icon={Bell}
+            title={`No ${filter === "unread" ? "unread " : ""}notifications`}
+            description={filter === "unread" ? "You're all caught up!" : "You don't have any notifications yet"}
+          />
         )}
       </div>
     </div>

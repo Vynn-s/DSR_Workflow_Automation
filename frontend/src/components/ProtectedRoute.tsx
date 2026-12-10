@@ -5,12 +5,24 @@ interface ProtectedRouteProps {
   allowedRoles: string[];
 }
 
-const roleDashboards: Record<string, string> = {
+export const roleDashboards: Record<string, string> = {
   REQUESTER: "/requester",
   PARISH_SECRETARY: "/approver",
   PARISH_PRIEST: "/admin",
   ADMIN: "/admin",
 };
+
+const roleAreas: Record<string, string[]> = {
+  "/requester": ["REQUESTER"],
+  "/approver": ["PARISH_SECRETARY", "PARISH_PRIEST", "ADMIN"],
+  "/admin": ["PARISH_PRIEST", "ADMIN"],
+};
+
+/** True when `path` is inside an area the role may open (used for post-login redirects). */
+export function isPathAllowedForRole(path: string, role: string): boolean {
+  const area = Object.keys(roleAreas).find((prefix) => path === prefix || path.startsWith(`${prefix}/`));
+  return Boolean(area && roleAreas[area].includes(role));
+}
 
 function LoadingSpinner() {
   return (

@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
-import { Filter, Activity, TrendingUp, Eye, X, User, Clock, FileText, MapPin, RefreshCw } from "lucide-react";
+import { toast } from "sonner";
+import { Filter, Activity, TrendingUp, Eye, User, Clock, FileText, MapPin, RefreshCw } from "lucide-react";
 import api from "../../lib/api";
-import { AnimatedNumber, EmptyState, SkeletonRows } from "../components/ui/page";
+import { AnimatedNumber, EmptyState, PageHeader, SkeletonRows } from "../components/ui/page";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../components/ui/dialog";
 
 interface AuditEntry {
   id: string;
@@ -125,7 +127,7 @@ function formatAction(action: string): string {
     case "EVENT_REPORT_UPDATED":
       return "Updated Event Report";
     default:
-      return action.replaceAll("_", " ");
+      return action.replace(/_/g, " ");
   }
 }
 
@@ -152,6 +154,22 @@ function formatTimeOnly(value?: string): string {
     minute: "2-digit",
     hour12: true,
   });
+}
+
+function formatDateTime(value?: string): string {
+  if (!value) return "N/A";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return date.toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Manila" });
+}
+
+async function copyText(text: string) {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast.success("Copied");
+  } catch {
+    toast.error("Unable to copy to clipboard");
+  }
 }
 
 function getRoleQueryValue(role: RoleFilter): string | undefined {
@@ -263,6 +281,8 @@ export function AuditLogPage() {
   const [auditLogs, setAuditLogs] = useState<AuditEntry[]>([]);
   const [auditStats, setAuditStats] = useState<AuditStats | null>(null);
   const [auditTotal, setAuditTotal] = useState(0);
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -271,9 +291,8 @@ export function AuditLogPage() {
 
     let mounted = true;
 
-    async function loadAuditData() {
-      setLoading(true);
-      setError(null);
+    async function loadAuditData(showSkeleton = false) {
+      if (showSkeleton) setLoading(true);
 
       const params: Record<string, string> = {};
 
@@ -288,17 +307,15 @@ export function AuditLogPage() {
       }
 
       if (filterDate) {
-        const start = new Date(filterDate);
-        const end = new Date(start);
-        end.setDate(end.getDate() + 1);
+        // Parish day bounds in Asia/Manila (UTC+8, no DST).
+        const start = new Date(`${filterDate}T00:00:00+08:00`);
+        const end = new Date(start.getTime() + 24 * 60 * 60 * 1000);
         params.dateFrom = start.toISOString();
         params.dateTo = end.toISOString();
       }
 
-      params.limit = "100";
-
       const [logsResult, statsResult] = await Promise.allSettled([
-        api.get<AuditLogsResponse>("/audit", { params }),
+        api.get<AuditLogsResponse>("/audit", { params: { ...params, page: String(page), limit: "50" } }),
         api.get<AuditStats>("/audit/stats", { params }),
       ]);
 
@@ -311,11 +328,14 @@ export function AuditLogPage() {
           .filter((item) => isVisibleAuditAction(item.action))
           .map(mapAuditEntry);
 
+        setError(null);
         setAuditTotal(logsResult.value.data.total ?? 0);
+        setTotalPages(Math.max(1, logsResult.value.data.totalPages ?? 1));
         setAuditLogs(visibleEntries);
       } else {
         console.warn("Failed to load audit logs");
         setAuditTotal(0);
+        setTotalPages(1);
         setAuditLogs([]);
         setError("Unable to load audit logs right now.");
       }
@@ -330,7 +350,7 @@ export function AuditLogPage() {
       setLoading(false);
     }
 
-    void loadAuditData();
+    void loadAuditData(true);
 
     const refreshOnFocus = () => {
       if (document.visibilityState === "visible") {
@@ -353,7 +373,7 @@ export function AuditLogPage() {
       window.removeEventListener("focus", refreshOnFocus);
       document.removeEventListener("visibilitychange", refreshOnFocus);
     };
-  }, [filterAction, filterDate, filterRole]);
+  }, [filterAction, filterDate, filterRole, page]);
 
   const requestsSubmitted = auditLogs.filter((entry) => entry.rawAction === "REQUEST_CREATED").length;
   const approvalsMade = auditLogs.filter((entry) => entry.rawAction === "REQUEST_APPROVED").length;
@@ -361,14 +381,12 @@ export function AuditLogPage() {
 
   return (
     <div>
-      {/* Page Header */}
       <div className="mb-8">
-        <h1 className="text-2xl font-black text-zinc-900 dark:text-zinc-100 mb-2 tracking-tight">
-          Audit Log & Reports
-        </h1>
-        <p className="text-xs text-zinc-500 dark:text-zinc-400">
-          View system activity and user actions
-        </p>
+        <PageHeader
+          title="Audit Log & Reports"
+          description="View system activity and user actions"
+          breadcrumbs={[{ label: "Dashboard", to: "/admin" }, { label: "Audit Log" }]}
+        />
       </div>
 
       {/* Filters */}
@@ -377,7 +395,7 @@ export function AuditLogPage() {
           <Filter className="w-5 h-5 text-zinc-400 dark:text-zinc-500" />
           <h3 className="font-black text-zinc-900 dark:text-zinc-100">Filters</h3>
         </div>
-        <div className="flex gap-4 items-end">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-end">
           <div className="flex-1">
             <label
               htmlFor="role-filter"
@@ -388,7 +406,7 @@ export function AuditLogPage() {
             <select
               id="role-filter"
               value={filterRole}
-              onChange={(e) => setFilterRole(e.target.value as RoleFilter)}
+              onChange={(e) => { setFilterRole(e.target.value as RoleFilter); setPage(1); }}
               className="w-full bg-zinc-50 dark:bg-[#18181b] border border-zinc-200 dark:border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs text-zinc-900 dark:text-zinc-100 outline-none"
             >
               <option value="All">All Roles</option>
@@ -408,7 +426,7 @@ export function AuditLogPage() {
             <select
               id="action-filter"
               value={filterAction}
-              onChange={(e) => setFilterAction(e.target.value)}
+              onChange={(e) => { setFilterAction(e.target.value); setPage(1); }}
               className="w-full bg-zinc-50 dark:bg-[#18181b] border border-zinc-200 dark:border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs text-zinc-900 dark:text-zinc-100 outline-none"
             >
               <option value="All">All Actions</option>
@@ -430,7 +448,7 @@ export function AuditLogPage() {
               id="date-filter"
               type="date"
               value={filterDate}
-              onChange={(e) => setFilterDate(e.target.value)}
+              onChange={(e) => { setFilterDate(e.target.value); setPage(1); }}
               className="w-full bg-zinc-50 dark:bg-[#18181b] border border-zinc-200 dark:border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs text-zinc-900 dark:text-zinc-100 outline-none"
             />
           </div>
@@ -440,6 +458,7 @@ export function AuditLogPage() {
               setFilterRole("All");
               setFilterAction("All");
               setFilterDate("");
+              setPage(1);
             }}
             className="px-4 py-2.5 bg-[#0F3B8C] text-white hover:bg-[#0d3380] hover:text-white dark:hover:bg-[#1a4fab] dark:hover:text-white rounded-xl text-xs font-black transition-colors duration-150"
           >
@@ -467,25 +486,25 @@ export function AuditLogPage() {
         </div>
 
         <div className="overflow-x-auto">
-          <table className="w-full">
+          <table className="w-full min-w-[800px]">
             <thead className="sticky top-0 z-10 bg-zinc-50 dark:bg-zinc-950 border-b border-zinc-200 dark:border-zinc-800">
               <tr>
-                <th className="px-6 py-4 text-left text-[10px] font-black text-zinc-400 dark:text-zinc-500 uppercase tracking-wider">
+                <th className="px-6 py-4 text-left text-[10px] font-black text-zinc-600 dark:text-zinc-400 uppercase tracking-wider">
                   Timestamp
                 </th>
-                <th className="px-6 py-4 text-left text-[10px] font-black text-zinc-400 dark:text-zinc-500 uppercase tracking-wider">
+                <th className="px-6 py-4 text-left text-[10px] font-black text-zinc-600 dark:text-zinc-400 uppercase tracking-wider">
                   User
                 </th>
-                <th className="px-6 py-4 text-left text-[10px] font-black text-zinc-400 dark:text-zinc-500 uppercase tracking-wider">
+                <th className="px-6 py-4 text-left text-[10px] font-black text-zinc-600 dark:text-zinc-400 uppercase tracking-wider">
                   Role
                 </th>
-                <th className="px-6 py-4 text-left text-[10px] font-black text-zinc-400 dark:text-zinc-500 uppercase tracking-wider">
+                <th className="px-6 py-4 text-left text-[10px] font-black text-zinc-600 dark:text-zinc-400 uppercase tracking-wider">
                   Action
                 </th>
-                <th className="px-6 py-4 text-left text-[10px] font-black text-zinc-400 dark:text-zinc-500 uppercase tracking-wider">
+                <th className="px-6 py-4 text-left text-[10px] font-black text-zinc-600 dark:text-zinc-400 uppercase tracking-wider">
                   Details
                 </th>
-                <th className="px-6 py-4 text-center text-[10px] font-black text-zinc-400 dark:text-zinc-500 uppercase tracking-wider">
+                <th className="px-6 py-4 text-center text-[10px] font-black text-zinc-600 dark:text-zinc-400 uppercase tracking-wider">
                   Actions
                 </th>
               </tr>
@@ -493,8 +512,8 @@ export function AuditLogPage() {
             <tbody className="divide-y divide-zinc-200 dark:divide-zinc-900">
               {!loading && auditLogs.map((entry) => (
                 <tr key={entry.id} className="even:bg-zinc-50 dark:even:bg-zinc-900/40 hover:bg-zinc-100 dark:hover:bg-zinc-800/60 transition-colors duration-150">
-                  <td className="px-6 py-4 text-sm text-zinc-600 dark:text-zinc-300 whitespace-nowrap font-mono">
-                    {formatTimeOnly(entry.timestamp)}
+                  <td className="px-6 py-4 text-sm text-zinc-600 dark:text-zinc-300 whitespace-nowrap">
+                    {formatDateTime(entry.timestamp)}
                   </td>
                   <td className="px-6 py-4 text-sm font-medium text-zinc-900 dark:text-zinc-200">
                     {entry.user}
@@ -540,7 +559,13 @@ export function AuditLogPage() {
         {auditLogs.length === 0 && !loading && (
           <div className="p-6"><EmptyState icon={Activity} title="No audit entries found" description="Try adjusting your filters or check back after new workflow activity." /></div>
         )}
-        <p className="border-t border-zinc-200 px-6 py-3 text-xs text-zinc-400 dark:border-zinc-800 dark:text-zinc-500">Showing {auditLogs.length} of {auditTotal} results</p>
+        <div className="flex items-center justify-between gap-3 border-t border-zinc-200 px-6 py-3 text-xs text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
+          <p>Showing {auditLogs.length} of {auditTotal} results · Page {page} of {totalPages}</p>
+          <div className="flex gap-2">
+            <button type="button" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))} className="rounded-lg border border-zinc-300 px-3 py-1.5 font-semibold text-zinc-700 hover:bg-zinc-100 disabled:opacity-50 disabled:pointer-events-none dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800">Prev</button>
+            <button type="button" disabled={page >= totalPages} onClick={() => setPage((p) => p + 1)} className="rounded-lg border border-zinc-300 px-3 py-1.5 font-semibold text-zinc-700 hover:bg-zinc-100 disabled:opacity-50 disabled:pointer-events-none dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800">Next</button>
+          </div>
+        </div>
       </div>
 
       {/* Summary Statistics */}
@@ -624,148 +649,137 @@ export function AuditLogPage() {
         )}
       </div>
 
-      {/* Detail Preview Modal */}
-      {selectedEntry && (
-        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center p-6">
-          <div className="bg-white rounded-2xl shadow-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto">
-            {/* Modal Header */}
-            <div className="sticky top-0 bg-white border-b border-slate-200 px-6 py-5 flex items-center justify-between">
-              <div>
-                <h3 className="font-semibold text-slate-900 text-lg">Activity Details</h3>
-                <p className="text-sm text-slate-600 mt-0.5">Entry ID: {selectedEntry.id}</p>
-              </div>
-              <button
-                onClick={() => setSelectedEntry(null)}
-                className="p-2 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-zinc-100 rounded-lg transition-colors duration-150"
-              >
-                <X className="w-5 h-5 text-slate-600" />
-              </button>
-            </div>
-
-            {/* Modal Content */}
-            <div className="p-6 space-y-6">
+      <Dialog open={selectedEntry !== null} onOpenChange={(open) => { if (!open) setSelectedEntry(null); }}>
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+          {selectedEntry && (
+            <>
+              <DialogHeader>
+                <DialogTitle>Activity Details</DialogTitle>
+                <DialogDescription>Entry ID: {selectedEntry.id}</DialogDescription>
+              </DialogHeader>
+              <div className="space-y-6">
               {/* Basic Info */}
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2 flex items-center gap-1">
+                  <p className="text-xs font-semibold text-zinc-600 dark:text-zinc-400 uppercase tracking-wider mb-2 flex items-center gap-1">
                     <User className="w-3.5 h-3.5" />
                     User
                   </p>
-                  <p className="text-sm font-semibold text-slate-900">{selectedEntry.user}</p>
+                  <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">{selectedEntry.user}</p>
                 </div>
                 <div>
-                  <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2 flex items-center gap-1">
+                  <p className="text-xs font-semibold text-zinc-600 dark:text-zinc-400 uppercase tracking-wider mb-2 flex items-center gap-1">
                     <Clock className="w-3.5 h-3.5" />
                     Timestamp
                   </p>
-                  <p className="text-sm font-mono text-slate-900">{formatTimeOnly(selectedEntry.timestamp)}</p>
+                  <p className="text-sm text-zinc-900 dark:text-zinc-100">{formatDateTime(selectedEntry.timestamp)}</p>
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">Role</p>
+                  <p className="text-xs font-semibold text-zinc-600 dark:text-zinc-400 uppercase tracking-wider mb-2">Role</p>
                   <span
                     className={`inline-flex items-center px-3 py-1 text-xs font-medium rounded-full border ${
                       selectedEntry.role === "Administrator"
-                        ? "bg-purple-50 text-purple-700 border-purple-200"
+                        ? "bg-purple-50 text-purple-700 border-purple-200 dark:bg-purple-500/10 dark:text-purple-300 dark:border-purple-500/20"
                         : selectedEntry.role === "Approver"
-                        ? "bg-blue-50 text-blue-700 border-blue-200"
-                        : "bg-slate-50 text-slate-700 border-slate-200"
+                        ? "bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-500/10 dark:text-blue-300 dark:border-blue-500/20"
+                        : "bg-zinc-50 dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300 border-zinc-200 dark:border-zinc-800"
                     }`}
                   >
                     {selectedEntry.role}
                   </span>
                 </div>
                 <div>
-                  <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">Action Type</p>
-                  <p className="text-sm font-semibold text-slate-900">{selectedEntry.action}</p>
+                  <p className="text-xs font-semibold text-zinc-600 dark:text-zinc-400 uppercase tracking-wider mb-2">Action Type</p>
+                  <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">{selectedEntry.action}</p>
                 </div>
               </div>
 
               {/* Description */}
               <div>
-                <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2 flex items-center gap-1">
+                <p className="text-xs font-semibold text-zinc-600 dark:text-zinc-400 uppercase tracking-wider mb-2 flex items-center gap-1">
                   <FileText className="w-3.5 h-3.5" />
                   Action Description
                 </p>
-                <p className="text-sm text-slate-900 bg-slate-50 p-3 rounded-lg">
+                <p className="text-sm text-zinc-900 dark:text-zinc-100 bg-zinc-50 dark:bg-zinc-900 p-3 rounded-lg">
                   {selectedEntry.details}
                 </p>
               </div>
 
               {selectedEntry.fullDetails && (
-                <div className="border-t border-slate-200 pt-6">
-                  <h4 className="text-sm font-semibold text-slate-900 mb-4">Request Snapshot</h4>
+                <div className="border-t border-zinc-200 dark:border-zinc-800 pt-6">
+                  <h4 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 mb-4">Request Snapshot</h4>
 
                   <div className="grid grid-cols-2 gap-4 text-sm">
                     {selectedEntry.fullDetails.requestId && (
                       <div>
-                        <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Request ID</p>
-                        <p className="font-mono text-slate-900">{selectedEntry.fullDetails.requestId}</p>
+                        <p className="text-xs font-semibold text-zinc-600 dark:text-zinc-400 uppercase tracking-wider mb-1">Request ID</p>
+                        <p className="font-mono text-zinc-900 dark:text-zinc-100">{selectedEntry.fullDetails.requestId}</p>
                       </div>
                     )}
 
                     {selectedEntry.fullDetails.requestStatus && (
                       <div>
-                        <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Status</p>
-                        <p className="text-slate-900">{selectedEntry.fullDetails.requestStatus}</p>
+                        <p className="text-xs font-semibold text-zinc-600 dark:text-zinc-400 uppercase tracking-wider mb-1">Status</p>
+                        <p className="text-zinc-900 dark:text-zinc-100">{selectedEntry.fullDetails.requestStatus}</p>
                       </div>
                     )}
 
                     {selectedEntry.fullDetails.requestEventName && (
                       <div>
-                        <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Specific Event</p>
-                        <p className="text-slate-900">{selectedEntry.fullDetails.requestEventName}</p>
+                        <p className="text-xs font-semibold text-zinc-600 dark:text-zinc-400 uppercase tracking-wider mb-1">Specific Event</p>
+                        <p className="text-zinc-900 dark:text-zinc-100">{selectedEntry.fullDetails.requestEventName}</p>
                       </div>
                     )}
 
                     {selectedEntry.fullDetails.requesterName && (
                       <div>
-                        <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Requester</p>
-                        <p className="text-slate-900">{selectedEntry.fullDetails.requesterName}</p>
+                        <p className="text-xs font-semibold text-zinc-600 dark:text-zinc-400 uppercase tracking-wider mb-1">Requester</p>
+                        <p className="text-zinc-900 dark:text-zinc-100">{selectedEntry.fullDetails.requesterName}</p>
                       </div>
                     )}
 
                     {selectedEntry.fullDetails.requestMinistry && (
                       <div>
-                        <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Ministry</p>
-                        <p className="text-slate-900">{selectedEntry.fullDetails.requestMinistry}</p>
+                        <p className="text-xs font-semibold text-zinc-600 dark:text-zinc-400 uppercase tracking-wider mb-1">Ministry</p>
+                        <p className="text-zinc-900 dark:text-zinc-100">{selectedEntry.fullDetails.requestMinistry}</p>
                       </div>
                     )}
 
                     {selectedEntry.fullDetails.requestStartDateTime && (
                       <div>
-                        <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Start Time</p>
-                        <p className="text-slate-900">{formatTimeOnly(selectedEntry.fullDetails.requestStartDateTime)}</p>
+                        <p className="text-xs font-semibold text-zinc-600 dark:text-zinc-400 uppercase tracking-wider mb-1">Start Time</p>
+                        <p className="text-zinc-900 dark:text-zinc-100">{formatTimeOnly(selectedEntry.fullDetails.requestStartDateTime)}</p>
                       </div>
                     )}
 
                     {selectedEntry.fullDetails.requestEndDateTime && (
                       <div>
-                        <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">End Time</p>
-                        <p className="text-slate-900">{formatTimeOnly(selectedEntry.fullDetails.requestEndDateTime)}</p>
+                        <p className="text-xs font-semibold text-zinc-600 dark:text-zinc-400 uppercase tracking-wider mb-1">End Time</p>
+                        <p className="text-zinc-900 dark:text-zinc-100">{formatTimeOnly(selectedEntry.fullDetails.requestEndDateTime)}</p>
                       </div>
                     )}
 
                     {selectedEntry.fullDetails.venue && (
                       <div>
-                        <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Venue</p>
-                        <p className="text-slate-900">{selectedEntry.fullDetails.venue}</p>
+                        <p className="text-xs font-semibold text-zinc-600 dark:text-zinc-400 uppercase tracking-wider mb-1">Venue</p>
+                        <p className="text-zinc-900 dark:text-zinc-100">{selectedEntry.fullDetails.venue}</p>
                       </div>
                     )}
 
                     {typeof selectedEntry.fullDetails.requestAttendees === "number" && (
                       <div>
-                        <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Attendees</p>
-                        <p className="text-slate-900">{selectedEntry.fullDetails.requestAttendees}</p>
+                        <p className="text-xs font-semibold text-zinc-600 dark:text-zinc-400 uppercase tracking-wider mb-1">Attendees</p>
+                        <p className="text-zinc-900 dark:text-zinc-100">{selectedEntry.fullDetails.requestAttendees}</p>
                       </div>
                     )}
 
                     {selectedEntry.fullDetails.requestPurpose && (
                       <div className="col-span-2">
-                        <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Purpose</p>
-                        <p className="text-slate-900">{selectedEntry.fullDetails.requestPurpose}</p>
+                        <p className="text-xs font-semibold text-zinc-600 dark:text-zinc-400 uppercase tracking-wider mb-1">Purpose</p>
+                        <p className="text-zinc-900 dark:text-zinc-100">{selectedEntry.fullDetails.requestPurpose}</p>
                       </div>
                     )}
                   </div>
@@ -774,14 +788,14 @@ export function AuditLogPage() {
 
               {/* Full Details */}
               {selectedEntry.fullDetails && (
-                <div className="border-t border-slate-200 pt-6">
-                  <h4 className="text-sm font-semibold text-slate-900 mb-4">Technical Details</h4>
+                <div className="border-t border-zinc-200 dark:border-zinc-800 pt-6">
+                  <h4 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 mb-4">Technical Details</h4>
                   
                   <div className="space-y-4">
                     {selectedEntry.fullDetails.userAgent && (
                       <div>
-                        <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">User Agent</p>
-                        <p className="text-xs text-slate-700 bg-slate-50 p-3 rounded-lg break-all">
+                        <p className="text-xs font-semibold text-zinc-600 dark:text-zinc-400 uppercase tracking-wider mb-2">User Agent</p>
+                        <p className="text-xs text-zinc-700 dark:text-zinc-300 bg-zinc-50 dark:bg-zinc-900 p-3 rounded-lg break-all">
                           {selectedEntry.fullDetails.userAgent}
                         </p>
                       </div>
@@ -789,17 +803,11 @@ export function AuditLogPage() {
 
                     {selectedEntry.fullDetails.requestIdRaw && (
                       <div>
-                        <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">Request ID</p>
+                        <p className="text-xs font-semibold text-zinc-600 dark:text-zinc-400 uppercase tracking-wider mb-2">Request ID</p>
                         <div className="flex items-center gap-3">
-                          <p className="text-sm font-mono text-slate-900">{selectedEntry.fullDetails.requestId ?? selectedEntry.fullDetails.requestIdRaw}</p>
+                          <p className="text-sm font-mono text-zinc-900 dark:text-zinc-100">{selectedEntry.fullDetails.requestId ?? selectedEntry.fullDetails.requestIdRaw}</p>
                           <button
-                            onClick={() => {
-                              try {
-                                void navigator.clipboard.writeText(selectedEntry.fullDetails.requestIdRaw || "");
-                              } catch (err) {
-                                console.warn("Clipboard write failed");
-                              }
-                            }}
+                            onClick={() => void copyText(selectedEntry.fullDetails?.requestIdRaw ?? "")}
                             className="px-3 py-1 text-xs bg-zinc-100 dark:bg-zinc-900 rounded-md hover:bg-zinc-200 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-zinc-100 transition-colors duration-150"
                           >
                             Copy
@@ -808,17 +816,11 @@ export function AuditLogPage() {
 
                         {selectedEntry.fullDetails.requestIdAltRaw && (
                           <div className="mt-2">
-                            <p className="text-xs text-slate-500 mb-1">Alternate ID</p>
+                            <p className="text-xs text-zinc-600 dark:text-zinc-400 mb-1">Alternate ID</p>
                             <div className="flex items-center gap-3">
-                              <p className="text-xs font-mono text-slate-700">{selectedEntry.fullDetails.requestIdAlt ?? selectedEntry.fullDetails.requestIdAltRaw}</p>
+                              <p className="text-xs font-mono text-zinc-700 dark:text-zinc-300">{selectedEntry.fullDetails.requestIdAlt ?? selectedEntry.fullDetails.requestIdAltRaw}</p>
                               <button
-                                onClick={() => {
-                                  try {
-                                    void navigator.clipboard.writeText(selectedEntry.fullDetails.requestIdAltRaw || "");
-                                  } catch (err) {
-                                    console.warn("Clipboard write failed");
-                                  }
-                                }}
+                                onClick={() => void copyText(selectedEntry.fullDetails?.requestIdAltRaw ?? "")}
                                 className="px-2 py-0.5 text-xs bg-zinc-100 dark:bg-zinc-900 rounded-md hover:bg-zinc-200 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-zinc-100 transition-colors duration-150"
                               >
                                 Copy
@@ -831,29 +833,29 @@ export function AuditLogPage() {
 
                     {selectedEntry.fullDetails.venue && (
                       <div>
-                        <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2 flex items-center gap-1">
+                        <p className="text-xs font-semibold text-zinc-600 dark:text-zinc-400 uppercase tracking-wider mb-2 flex items-center gap-1">
                           <MapPin className="w-3.5 h-3.5" />
                           Venue
                         </p>
-                        <p className="text-sm font-semibold text-slate-900">{selectedEntry.fullDetails.venue}</p>
+                        <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">{selectedEntry.fullDetails.venue}</p>
                       </div>
                     )}
 
                     {selectedEntry.fullDetails.previousValue && selectedEntry.fullDetails.newValue && (
                       <div>
-                        <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2 flex items-center gap-1">
+                        <p className="text-xs font-semibold text-zinc-600 dark:text-zinc-400 uppercase tracking-wider mb-2 flex items-center gap-1">
                           <RefreshCw className="w-3.5 h-3.5" />
                           Value Change
                         </p>
                         <div className="flex items-center gap-3">
-                          <div className="flex-1 bg-rose-50 border border-rose-200 px-3 py-2 rounded-lg">
-                            <p className="text-xs text-rose-600 mb-1">Previous</p>
-                            <p className="text-sm font-semibold text-rose-900">{selectedEntry.fullDetails.previousValue}</p>
+                          <div className="flex-1 bg-rose-50 border border-rose-200 dark:bg-rose-500/10 dark:border-rose-500/20 px-3 py-2 rounded-lg">
+                            <p className="text-xs text-rose-600 dark:text-rose-300 mb-1">Previous</p>
+                            <p className="text-sm font-semibold text-rose-900 dark:text-rose-100">{selectedEntry.fullDetails.previousValue}</p>
                           </div>
-                          <div className="text-slate-400">→</div>
-                          <div className="flex-1 bg-emerald-50 border border-emerald-200 px-3 py-2 rounded-lg">
-                            <p className="text-xs text-emerald-600 mb-1">New</p>
-                            <p className="text-sm font-semibold text-emerald-900">{selectedEntry.fullDetails.newValue}</p>
+                          <div className="text-zinc-400 dark:text-zinc-500">→</div>
+                          <div className="flex-1 bg-emerald-50 border border-emerald-200 dark:bg-emerald-500/10 dark:border-emerald-500/20 px-3 py-2 rounded-lg">
+                            <p className="text-xs text-emerald-600 dark:text-emerald-300 mb-1">New</p>
+                            <p className="text-sm font-semibold text-emerald-900 dark:text-emerald-100">{selectedEntry.fullDetails.newValue}</p>
                           </div>
                         </div>
                       </div>
@@ -861,7 +863,7 @@ export function AuditLogPage() {
 
                     {selectedEntry.fullDetails.affectedUsers && selectedEntry.fullDetails.affectedUsers.length > 0 && (
                       <div>
-                        <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">Affected Users</p>
+                        <p className="text-xs font-semibold text-zinc-600 dark:text-zinc-400 uppercase tracking-wider mb-2">Affected Users</p>
                         <div className="flex flex-wrap gap-2">
                           {selectedEntry.fullDetails.affectedUsers.map((user, index) => (
                             <span key={index} className="px-3 py-1 bg-blue-50 text-blue-700 border border-blue-200 rounded-full text-xs">
@@ -874,8 +876,8 @@ export function AuditLogPage() {
 
                     {selectedEntry.fullDetails.systemNotes && (
                       <div>
-                        <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">System Notes</p>
-                        <p className="text-sm text-slate-700 bg-amber-50 border border-amber-200 p-3 rounded-lg">
+                        <p className="text-xs font-semibold text-zinc-600 dark:text-zinc-400 uppercase tracking-wider mb-2">System Notes</p>
+                        <p className="text-sm text-zinc-700 dark:text-zinc-300 bg-amber-50 border border-amber-200 dark:bg-amber-500/10 dark:border-amber-500/20 p-3 rounded-lg">
                           {selectedEntry.fullDetails.systemNotes}
                         </p>
                       </div>
@@ -884,19 +886,19 @@ export function AuditLogPage() {
                 </div>
               )}
             </div>
-
-            {/* Modal Footer */}
-            <div className="border-t border-slate-200 px-6 py-4 bg-slate-50 sticky bottom-0">
-              <button
-                onClick={() => setSelectedEntry(null)}
-                className="w-full px-4 py-2 bg-white text-zinc-900 dark:bg-white dark:text-zinc-950 rounded-xl hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-200 dark:hover:text-zinc-950 transition-colors duration-150"
-              >
-                Close
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+              <DialogFooter>
+                <button
+                  type="button"
+                  onClick={() => setSelectedEntry(null)}
+                  className="w-full rounded-xl border border-zinc-300 px-4 py-2 text-sm text-zinc-900 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-100 dark:hover:bg-zinc-800"
+                >
+                  Close
+                </button>
+              </DialogFooter>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

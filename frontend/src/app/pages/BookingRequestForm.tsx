@@ -1,7 +1,20 @@
 import { useState, useRef, useEffect, useCallback } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { toast } from "sonner";
-import { ArrowLeft, Send, Paperclip, Save, AlertCircle, Info, MapPin, Users, FileText, Shield, CheckCircle2, XCircle, Calendar as CalendarIcon, Clock, X, ChevronLeft, ChevronRight, Sparkles } from "lucide-react";
+import { Send, Paperclip, Save, AlertCircle, Info, MapPin, Users, FileText, Shield, CheckCircle2, XCircle, Calendar as CalendarIcon, Clock, ChevronLeft, ChevronRight, Sparkles } from "lucide-react";
+import { PageHeader } from "../components/ui/page";
+import { Alert, AlertDescription, AlertTitle } from "../components/ui/alert";
+import { Button } from "../components/ui/button";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "../components/ui/alert-dialog";
 import api from "../../lib/api";
 import { useAuth } from "../../context/AuthContext";
 import { ScrollPicker } from "../components/ScrollPicker";
@@ -344,7 +357,7 @@ export function BookingRequestForm() {
   const todayDateString = toLocalDateString(today);
   const [formData, setFormData] = useState({
     venue: "",
-    date: todayDateString,
+    date: "",
     startTime: "",
     endTime: "",
     purpose: "",
@@ -374,6 +387,10 @@ export function BookingRequestForm() {
   const [dssRetryKey, setDssRetryKey] = useState(0);
   const [isRevision, setIsRevision] = useState(false);
   const [revisionRemarks, setRevisionRemarks] = useState<string | null>(null);
+  // `field` is the id of the input the error belongs to.
+  const [fieldError, setFieldError] = useState<{ field: string; message: string } | null>(null);
+  const [isDirty, setIsDirty] = useState(false);
+  const [showLeaveDialog, setShowLeaveDialog] = useState(false);
 
   // Calendar modal state
   const [showCalendar, setShowCalendar] = useState(false);
@@ -535,7 +552,7 @@ export function BookingRequestForm() {
 
         setFormData({
           venue: draft.venueId,
-          date: dateInputValue(draft.startDateTime) || todayDateString,
+          date: dateInputValue(draft.startDateTime),
           startTime: timeInputValue(draft.startDateTime),
           endTime: timeInputValue(draft.endDateTime),
           purpose: draft.purpose === "Untitled draft" ? "" : draft.purpose,
@@ -692,6 +709,8 @@ export function BookingRequestForm() {
     const month = calendarDate.getMonth() + 1;
     const dateStr = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
     setFormData((prev) => ({ ...prev, date: dateStr }));
+    setIsDirty(true);
+    setFieldError(null);
     setShowCalendar(false);
   };
 
@@ -716,7 +735,7 @@ export function BookingRequestForm() {
 
   const formatDisplayDate = (dateStr: string) => {
     if (!dateStr) return 'Select date';
-    const date = new Date(dateStr);
+    const date = new Date(`${dateStr}T00:00:00`);
     return date.toLocaleDateString('en-US', {
       weekday: 'short',
       year: 'numeric',
@@ -725,15 +744,14 @@ export function BookingRequestForm() {
     });
   };
 
-  const isPastDate = (year: number, monthIndex: number, day: number) => {
-    const date = new Date(year, monthIndex, day);
-    date.setHours(0, 0, 0, 0);
-    return date < today;
-  };
+  // The 3-day advance notice is a blocking rule in the backend (rules.ts checkAdvanceNotice), so earlier dates are disabled.
+  const earliestDate = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 3);
+  const earliestDateString = toLocalDateString(earliestDate);
+  const isPastDate = (year: number, monthIndex: number, day: number) => new Date(year, monthIndex, day) < earliestDate;
 
   const isPreviousMonthDisabled =
     new Date(calendarDate.getFullYear(), calendarDate.getMonth(), 1) <=
-    new Date(today.getFullYear(), today.getMonth(), 1);
+    new Date(earliestDate.getFullYear(), earliestDate.getMonth(), 1);
 
   const handleSubmit = async (e: React.FormEvent, isDraft: boolean = false) => {
     e.preventDefault();
@@ -788,68 +806,73 @@ export function BookingRequestForm() {
     }
 
     const purpose = formData.purpose.trim();
+    const fail = (message: string, field?: string) => {
+      setSubmitError(message);
+      setFieldError(field ? { field, message } : null);
+    };
 
     if (!formData.venue || !formData.date || !formData.startTime || !formData.endTime || !purpose || !formData.attendees) {
-      setSubmitError("Please fill in all required fields");
+      const missing = !formData.venue ? "venue" : !formData.attendees ? "attendees" : !formData.date ? "event-date" : !formData.startTime ? "start-time" : !formData.endTime ? "end-time" : "purpose";
+      fail("Please fill in all required fields", missing);
       return;
     }
 
     const selectedVenue = venues.find((venue) => venue.id === formData.venue);
     if (!selectedVenue) {
-      setSubmitError("Please select a valid venue");
+      fail("Please select a valid venue", "venue");
       return;
     }
 
     const attendeeCount = Number(formData.attendees);
     if (!Number.isFinite(attendeeCount) || attendeeCount <= 0) {
-      setSubmitError("Please enter a valid expected attendee count.");
+      fail("Please enter a valid expected attendee count.", "attendees");
       return;
     }
 
     if (attendeeCount > selectedVenue.capacity) {
-      setSubmitError(`${selectedVenue.name} can only hold up to ${selectedVenue.capacity} people.`);
+      fail(`${selectedVenue.name} can only hold up to ${selectedVenue.capacity} people.`, "attendees");
       return;
     }
 
     if (!isWithinBusinessHours(formData.startTime) || !isWithinBusinessHours(formData.endTime)) {
-      setSubmitError("Please choose a time between 6:00 AM and 10:00 PM.");
+      fail("Please choose a time between 6:00 AM and 10:00 PM.", !isWithinBusinessHours(formData.startTime) ? "start-time" : "end-time");
       return;
     }
 
     if (!isEndAfterStart(formData.startTime, formData.endTime)) {
-      setSubmitError("End time must be later than start time.");
+      fail("End time must be later than start time.", "end-time");
       return;
     }
 
     if (new Date(combineDateAndTimeToIso(formData.date, formData.startTime)).getTime() <= Date.now()) {
-      setSubmitError("Start time is in the past. Please choose a future date and time.");
+      fail("Start time is in the past. Please choose a future date and time.", "event-date");
       return;
     }
 
-    if (signatures.some((signature) => signature.required && !signature.priestId)) {
-      setSubmitError("Please select a priest signatory for each required signature.");
+    const unsignedIndex = signatures.findIndex((signature) => signature.required && !signature.priestId);
+    if (unsignedIndex >= 0) {
+      fail("Please select a priest signatory for each required signature.", `priest-signatory-${unsignedIndex}`);
       return;
     }
 
     if (dssChecking) {
-      setSubmitError("Please wait for the DSS check to finish before submitting.");
+      fail("Please wait for the availability check to finish before submitting.");
       return;
     }
 
     if (!canProceed) {
-      setSubmitError("This request cannot be submitted yet because one or more DSS checks are failing.");
+      fail("This request cannot be submitted yet because one or more availability checks are failing.");
       return;
     }
 
     if (attachment && attachment.size > MAX_ATTACHMENT_SIZE_BYTES) {
-      setSubmitError(
-        `Attachment is too large. The maximum allowed size is ${formatBytes(MAX_ATTACHMENT_SIZE_BYTES)}.`
-      );
+      fail(`Attachment is too large. The maximum allowed size is ${formatBytes(MAX_ATTACHMENT_SIZE_BYTES)}.`, "attachment");
       return;
     }
 
     setIsSubmitting(true);
     setSubmitError(null);
+    setFieldError(null);
 
     try {
       const attachments: RequestAttachment[] = attachment
@@ -917,6 +940,8 @@ export function BookingRequestForm() {
   ) => {
     const { name, value } = e.target;
     setFormData((prev) => ({ ...prev, [name]: value }));
+    setIsDirty(true);
+    setFieldError(null);
   };
 
   const handleAttachmentSelect = (selectedFile: File | null) => {
@@ -926,13 +951,15 @@ export function BookingRequestForm() {
 
     if (selectedFile.size > MAX_ATTACHMENT_SIZE_BYTES) {
       setAttachment(null);
-      setSubmitError(
-        `Attachment is too large. Please choose a file smaller than ${formatBytes(MAX_ATTACHMENT_SIZE_BYTES)}.`
-      );
+      const message = `Attachment is too large. Please choose a file smaller than ${formatBytes(MAX_ATTACHMENT_SIZE_BYTES)}.`;
+      setSubmitError(message);
+      setFieldError({ field: "attachment", message });
       return;
     }
 
     setSubmitError(null);
+    setFieldError(null);
+    setIsDirty(true);
     setAttachment(selectedFile);
   };
 
@@ -960,6 +987,7 @@ export function BookingRequestForm() {
     });
 
   const markSignatureAsCollected = (index: number) => {
+    setIsDirty(true);
     const updated = [...signatures];
     updated[index] = {
       ...updated[index],
@@ -970,6 +998,7 @@ export function BookingRequestForm() {
   };
 
   const markSignatureAsPending = (index: number) => {
+    setIsDirty(true);
     const updated = [...signatures];
     updated[index] = {
       ...updated[index],
@@ -981,6 +1010,8 @@ export function BookingRequestForm() {
 
   const handlePriestSelection = (index: number, priestId: string) => {
     const selectedPriest = priests.find((option) => option.id === priestId);
+    setIsDirty(true);
+    setFieldError(null);
 
     setSignatures((current) => {
       const updated = [...current];
@@ -1013,6 +1044,8 @@ export function BookingRequestForm() {
     const hour24 = convertTo24Hour(startTimeValues.hour, startTimeValues.period);
     const timeStr = `${String(hour24).padStart(2, "0")}:${String(startTimeValues.minute).padStart(2, "0")}`;
     setFormData((prev) => ({ ...prev, startTime: timeStr }));
+    setIsDirty(true);
+    setFieldError(null);
     setShowStartTimePicker(false);
   };
 
@@ -1020,6 +1053,8 @@ export function BookingRequestForm() {
     const hour24 = convertTo24Hour(endTimeValues.hour, endTimeValues.period);
     const timeStr = `${String(hour24).padStart(2, "0")}:${String(endTimeValues.minute).padStart(2, "0")}`;
     setFormData((prev) => ({ ...prev, endTime: timeStr }));
+    setIsDirty(true);
+    setFieldError(null);
     setShowEndTimePicker(false);
   };
 
@@ -1096,42 +1131,90 @@ export function BookingRequestForm() {
           : `Complete the missing fields so I can give a confident recommendation. ${bookingAssistantDemandInsight}`;
   const bookingAssistantConfidence = dssChecking ? "Evaluating" : dssResults.length > 0 ? `${Math.round((dssResults.filter((result) => result.passed).length / dssResults.length) * 100)}% confidence` : "Needs details";
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/80 p-4 backdrop-blur-sm">
-        <div className="w-full max-w-6xl max-h-[92vh] overflow-y-auto rounded-3xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950/60 shadow-2xl animate-in fade-in zoom-in-95 duration-200 motion-reduce:animate-none">
-        <div className="bg-white/95 px-5 py-4 text-zinc-900 shadow-sm dark:bg-zinc-950/95 dark:text-zinc-100 border-b border-zinc-200 dark:border-zinc-800">
-          <div className="flex justify-between items-center gap-4 rounded-2xl border border-[#0F3B8C]/10 bg-[#0F3B8C]/5 px-4 py-3 dark:border-zinc-800 dark:bg-zinc-900/70">
-          <div>
-            <h1 className="text-xs font-black tracking-widest uppercase flex items-center gap-2 text-[#0F3B8C] dark:text-blue-300">
-              <CalendarIcon className="w-4 h-4 text-[#0F3B8C] dark:text-blue-300" />
-              {isRevision ? "Revise DSR Request" : draftId ? "Edit Draft DSR Request" : "DSR Venue Request Form"}
-            </h1>
-            <p className="mt-1 text-[10px] font-medium text-zinc-600 dark:text-zinc-400">Required fields, signed-letter upload, DSS validation, and duplicate detection are included.</p>
-          </div>
-          <button type="button" aria-label="Close form" onClick={() => navigate("/requester")} className="text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100 p-1.5 rounded-lg transition-colors duration-150">
-            <X className="w-5 h-5" />
-          </button>
-          </div>
-        </div>
+  useEffect(() => {
+    if (!fieldError) return;
+    const element = document.getElementById(fieldError.field);
+    element?.scrollIntoView({ block: "center", behavior: "smooth" });
+    element?.focus({ preventScroll: true });
+  }, [fieldError]);
 
-      <div className="grid grid-cols-1 gap-6 p-6 lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start">
+  const pageTitle = isRevision ? "Revise and resubmit" : draftId ? "Finish your draft" : "New venue request";
+  const errorProps = (id: string) =>
+    fieldError?.field === id ? { "aria-invalid": true, "aria-describedby": `${id}-error` } : {};
+  const renderFieldError = (id: string) =>
+    fieldError?.field === id ? (
+      <p id={`${id}-error`} className="mt-1.5 text-xs text-red-600 dark:text-red-400">{fieldError.message}</p>
+    ) : null;
+  const sectionClass = "space-y-5 rounded-2xl border border-zinc-200 bg-white p-4 sm:p-5 dark:border-zinc-800 dark:bg-zinc-950/60";
+  const sectionHeader = (step: number, title: string, id: string) => (
+    <div>
+      <p className="text-xs font-semibold text-brand dark:text-blue-300">{step} of 4</p>
+      <h2 id={id} className="text-lg font-semibold text-zinc-900 dark:text-zinc-100">{title}</h2>
+    </div>
+  );
+  const missingFields = [
+    !formData.venue && "Venue / Facility",
+    !formData.attendees && "Expected Attendees",
+    !formData.date && "Event Date",
+    !formData.startTime && "Start Time",
+    !formData.endTime && "End Time",
+    !formData.purpose.trim() && "Specific Event",
+  ].filter((value): value is string => Boolean(value));
+  const submitBlockers = [
+    missingFields.length > 0 ? `Fill in: ${missingFields.join(", ")}.` : null,
+    endTimeError,
+    signatures.some((signature) => signature.required && !signature.priestId) ? "Please select a priest signatory for each required signature." : null,
+    ...failedRules.map((rule) => rule.message),
+    dssError,
+  ].filter((value): value is string => Boolean(value));
+  const submitDisabled = isSubmitting || isLoadingDraft || dssChecking || !canProceed;
+  const requestLeave = () => (isDirty ? setShowLeaveDialog(true) : navigate("/requester"));
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title={pageTitle}
+        description="Fill in the four sections below. You can save a draft at any time."
+        breadcrumbs={[{ label: "My Requests", to: "/requester" }, { label: pageTitle }]}
+      />
+
+      {isRevision && (
+        <Alert role="status" className="border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+          <AlertCircle />
+          <AlertTitle className="line-clamp-none">What the parish office asked you to change</AlertTitle>
+          <AlertDescription className="text-amber-900 dark:text-amber-200">
+            <p>{revisionRemarks ?? "No remarks were provided."}</p>
+            <p className="text-xs">Update the request below, then resubmit it for approval.</p>
+          </AlertDescription>
+        </Alert>
+      )}
+
+      <Alert role="note" className="border-brand/20 bg-brand/5">
+        <Info />
+        <AlertTitle>Before you start</AlertTitle>
+        <AlertDescription>
+          <ul className="list-disc space-y-0.5 pl-4">
+            <li>Book at least 3 days before the event.</li>
+            <li>Event times must be between 6:00 AM and 10:00 PM (Manila time).</li>
+            <li>Attendees can't exceed the venue's capacity.</li>
+            <li>Required signatures must be complete before the request can be submitted.</li>
+            <li>The signed request letter is optional.</li>
+          </ul>
+        </AlertDescription>
+      </Alert>
+
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start">
         {/* Form */}
         <div>
           <div>
             <form onSubmit={(e) => handleSubmit(e, false)} className="space-y-6 text-left">
-              {isRevision && (
-                <div role="status" className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
-                  <p className="font-bold">Changes requested: {revisionRemarks ?? "No remarks were provided."}</p>
-                  <p className="mt-1 text-xs">Update the request below, then resubmit it for approval.</p>
-                </div>
-              )}
               <div className="rounded-2xl border border-[#0F3B8C]/30 bg-gradient-to-br from-[#0F3B8C]/10 to-[#00A859]/5 p-4 shadow-sm">
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-center gap-2">
                     <Sparkles className="h-5 w-5 text-[#C99700]" />
                     <h3 className="text-sm font-bold text-zinc-900 dark:text-zinc-100">Smart Booking Assistant</h3>
                   </div>
-                  <span className={`shrink-0 rounded-full border px-3 py-1 text-[10px] font-black ${bookingAssistantTone}`}>
+                  <span className={`shrink-0 rounded-full border px-3 py-1 text-xs font-black ${bookingAssistantTone}`}>
                     {bookingAssistantStatus}
                   </span>
                 </div>
@@ -1140,16 +1223,18 @@ export function BookingRequestForm() {
                 <p className="mt-2 text-xs text-zinc-500 dark:text-zinc-400">{bookingAssistantSubDetail}</p>
                 <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
                   <p className="text-xs text-zinc-500 dark:text-zinc-400">{bookingAssistantSuggestion}</p>
-                  <span className="rounded-full bg-white/80 px-3 py-1 text-[10px] font-black text-[#0F3B8C] ring-1 ring-[#0F3B8C]/15 dark:bg-zinc-950/60 dark:text-blue-300">
+                  <span className="rounded-full bg-white/80 px-3 py-1 text-xs font-black text-[#0F3B8C] ring-1 ring-[#0F3B8C]/15 dark:bg-zinc-950/60 dark:text-blue-300">
                     {bookingAssistantConfidence}
                   </span>
                 </div>
               </div>
+              <section aria-labelledby="section-venue" className={sectionClass}>
+                {sectionHeader(1, "Venue and attendees", "section-venue")}
               {/* Venue Selection */}
               <div>
                 <label
                   htmlFor="venue"
-                  className="block text-[10px] font-bold text-zinc-500 dark:text-zinc-400 uppercase tracking-widest mb-1.5"
+                  className="block text-xs font-bold text-zinc-500 dark:text-zinc-400 uppercase tracking-widest mb-1.5"
                 >
                   Venue / Facility <span className="text-rose-500">*</span>
                 </label>
@@ -1160,6 +1245,7 @@ export function BookingRequestForm() {
                   onChange={handleInputChange}
                   className="w-full bg-zinc-50 dark:bg-[#18181b] border border-zinc-200 dark:border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs text-zinc-900 dark:text-zinc-100 focus-visible:ring-2 focus-visible:ring-[#0F3B8C]/60"
                   required
+                  {...errorProps("venue")}
                 >
                   <option value="">Select a venue</option>
                   {isLoadingVenues ? (
@@ -1174,6 +1260,7 @@ export function BookingRequestForm() {
                     ))
                   )}
                 </select>
+                {renderFieldError("venue")}
                 {venuesError && (
                   <div role="alert" className={`mt-2 ${alertBoxClass}`}>
                     <span>{venuesError}</span>
@@ -1186,7 +1273,7 @@ export function BookingRequestForm() {
               <div>
                 <label
                   htmlFor="attendees"
-                  className="block text-[10px] font-bold text-zinc-500 dark:text-zinc-400 uppercase tracking-widest mb-1.5"
+                  className="block text-xs font-bold text-zinc-500 dark:text-zinc-400 uppercase tracking-widest mb-1.5"
                 >
                   Expected Attendees <span className="text-rose-500">*</span>
                 </label>
@@ -1202,20 +1289,27 @@ export function BookingRequestForm() {
                   onChange={handleInputChange}
                   className="w-full bg-zinc-50 dark:bg-[#18181b] border border-zinc-200 dark:border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs text-zinc-900 dark:text-zinc-100 focus-visible:ring-2 focus-visible:ring-[#0F3B8C]/60"
                   required
+                  {...errorProps("attendees")}
                 />
-                <p className="mt-2 text-[10px] text-zinc-400 dark:text-zinc-500">
+                {renderFieldError("attendees")}
+                <p className="mt-2 text-xs text-zinc-400 dark:text-zinc-500">
                   Enter the exact expected headcount. {selectedVenue ? `${selectedVenue.name} can hold up to ${selectedVenue.capacity} people.` : "Choose a venue to see its capacity."}
                 </p>
               </div>
 
+              </section>
+
+              <section aria-labelledby="section-date" className={sectionClass}>
+                {sectionHeader(2, "Date and time", "section-date")}
               {/* Date Picker */}
               <div className="relative">
-                <label htmlFor="event-date" className="block text-[10px] font-bold text-zinc-500 dark:text-zinc-400 uppercase tracking-widest mb-1.5">
+                <label htmlFor="event-date" className="block text-xs font-bold text-zinc-500 dark:text-zinc-400 uppercase tracking-widest mb-1.5">
                   Event Date <span className="text-rose-500">*</span>
                 </label>
                 <button
                   id="event-date"
                   type="button"
+                  {...errorProps("event-date")}
                   onClick={() => {
                     setShowCalendar((current) => !current);
                     setShowStartTimePicker(false);
@@ -1228,6 +1322,10 @@ export function BookingRequestForm() {
                   </span>
                   <CalendarIcon className="w-4 h-4 text-zinc-400 dark:text-zinc-500 group-hover:text-[#00A859] transition-colors duration-150" />
                 </button>
+                {renderFieldError("event-date")}
+                <p className="mt-1.5 text-xs text-zinc-500 dark:text-zinc-400">
+                  Earliest date you can book: {formatDisplayDate(earliestDateString)}
+                </p>
                 {showCalendar && (
                   <>
                     <div aria-hidden="true" className="fixed inset-0 z-40" onClick={() => setShowCalendar(false)} />
@@ -1256,7 +1354,7 @@ export function BookingRequestForm() {
                       <div className="p-2.5">
                         <div className="mb-1.5 grid grid-cols-7 gap-0.5">
                           {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((day) => (
-                            <div key={day} className="py-1 text-center text-[9px] font-black uppercase text-zinc-400 dark:text-zinc-500">
+                            <div key={day} className="py-1 text-center text-xs font-black uppercase text-zinc-400 dark:text-zinc-500">
                               {day}
                             </div>
                           ))}
@@ -1308,14 +1406,15 @@ export function BookingRequestForm() {
               </div>
 
               {/* Time Range */}
-              <div className="grid grid-cols-2 gap-6">
+              <div className="grid grid-cols-1 gap-6 sm:grid-cols-2">
                 <div className="relative">
-                  <label htmlFor="start-time" className="block text-[10px] font-bold text-zinc-500 dark:text-zinc-400 uppercase tracking-widest mb-1.5">
+                  <label htmlFor="start-time" className="block text-xs font-bold text-zinc-500 dark:text-zinc-400 uppercase tracking-widest mb-1.5">
                     Start Time <span className="text-rose-500">*</span>
                   </label>
                   <button
                     id="start-time"
                     type="button"
+                    {...errorProps("start-time")}
                     onClick={openStartTimePicker}
                     className="w-full bg-zinc-50 dark:bg-[#18181b] border border-zinc-200 dark:border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs text-zinc-900 dark:text-zinc-100 focus-visible:ring-2 focus-visible:ring-[#0F3B8C]/60 text-left flex items-center justify-between group"
                   >
@@ -1324,17 +1423,18 @@ export function BookingRequestForm() {
                     </span>
                     <Clock className="w-4 h-4 text-zinc-400 dark:text-zinc-500 group-hover:text-[#00A859] transition-colors duration-150" />
                   </button>
+                  {renderFieldError("start-time")}
                   {showStartTimePicker && (
                     <>
                       <div aria-hidden="true" className="fixed inset-0 z-40" onClick={() => setShowStartTimePicker(false)} />
                       <div className="absolute left-0 top-full z-50 mt-2 w-full overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-2xl dark:border-zinc-800 dark:bg-zinc-950">
                         <div className="border-b border-zinc-200 px-3 py-2 dark:border-zinc-800">
-                          <p className="text-[10px] font-black uppercase tracking-wider text-zinc-500 dark:text-zinc-400">Start Time</p>
+                          <p className="text-xs font-black uppercase tracking-wider text-zinc-500 dark:text-zinc-400">Start Time</p>
                         </div>
                         <div className="p-3">
                           <div className="grid grid-cols-3 gap-2">
                             <div>
-                              <p className="mb-1.5 text-center text-[9px] font-bold uppercase text-zinc-400 dark:text-zinc-500">Hour</p>
+                              <p className="mb-1.5 text-center text-xs font-bold uppercase text-zinc-400 dark:text-zinc-500">Hour</p>
                               <ScrollPicker
                                 items={getAllowedHours(startTimeValues.period)}
                                 selectedIndex={Math.max(0, getAllowedHours(startTimeValues.period).indexOf(startTimeValues.hour))}
@@ -1347,7 +1447,7 @@ export function BookingRequestForm() {
                               />
                             </div>
                             <div>
-                              <p className="mb-1.5 text-center text-[9px] font-bold uppercase text-zinc-400 dark:text-zinc-500">Minute</p>
+                              <p className="mb-1.5 text-center text-xs font-bold uppercase text-zinc-400 dark:text-zinc-500">Minute</p>
                               <ScrollPicker
                                 items={Array.from({ length: 12 }, (_, i) => String(i * 5).padStart(2, "0"))}
                                 selectedIndex={startTimeValues.minute / 5}
@@ -1357,7 +1457,7 @@ export function BookingRequestForm() {
                               />
                             </div>
                             <div>
-                              <p className="mb-1.5 text-center text-[9px] font-bold uppercase text-zinc-400 dark:text-zinc-500">AM/PM</p>
+                              <p className="mb-1.5 text-center text-xs font-bold uppercase text-zinc-400 dark:text-zinc-500">AM/PM</p>
                               <ScrollPicker
                                 items={["AM", "PM"]}
                                 selectedIndex={startTimeValues.period === "AM" ? 0 : 1}
@@ -1382,14 +1482,14 @@ export function BookingRequestForm() {
                   )}
                 </div>
                 <div className="relative">
-                  <label htmlFor="end-time" className="block text-[10px] font-bold text-zinc-500 dark:text-zinc-400 uppercase tracking-widest mb-1.5">
+                  <label htmlFor="end-time" className="block text-xs font-bold text-zinc-500 dark:text-zinc-400 uppercase tracking-widest mb-1.5">
                     End Time <span className="text-rose-500">*</span>
                   </label>
                   <button
                     id="end-time"
                     type="button"
-                    aria-invalid={Boolean(endTimeError)}
-                    aria-describedby={endTimeError ? "end-time-error" : undefined}
+                    aria-invalid={Boolean(endTimeError) || fieldError?.field === "end-time"}
+                    aria-describedby={endTimeError ? "end-time-error" : fieldError?.field === "end-time" ? "end-time-error" : undefined}
                     onClick={openEndTimePicker}
                     className="w-full bg-zinc-50 dark:bg-[#18181b] border border-zinc-200 dark:border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs text-zinc-900 dark:text-zinc-100 focus-visible:ring-2 focus-visible:ring-[#0F3B8C]/60 text-left flex items-center justify-between group"
                   >
@@ -1398,17 +1498,18 @@ export function BookingRequestForm() {
                     </span>
                     <Clock className="w-4 h-4 text-zinc-400 dark:text-zinc-500 group-hover:text-[#00A859] transition-colors duration-150" />
                   </button>
+                  {!endTimeError && renderFieldError("end-time")}
                   {showEndTimePicker && (
                     <>
                       <div aria-hidden="true" className="fixed inset-0 z-40" onClick={() => setShowEndTimePicker(false)} />
                       <div className="absolute left-0 top-full z-50 mt-2 w-full overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-2xl dark:border-zinc-800 dark:bg-zinc-950">
                         <div className="border-b border-zinc-200 px-3 py-2 dark:border-zinc-800">
-                          <p className="text-[10px] font-black uppercase tracking-wider text-zinc-500 dark:text-zinc-400">End Time</p>
+                          <p className="text-xs font-black uppercase tracking-wider text-zinc-500 dark:text-zinc-400">End Time</p>
                         </div>
                         <div className="p-3">
                           <div className="grid grid-cols-3 gap-2">
                             <div>
-                              <p className="mb-1.5 text-center text-[9px] font-bold uppercase text-zinc-400 dark:text-zinc-500">Hour</p>
+                              <p className="mb-1.5 text-center text-xs font-bold uppercase text-zinc-400 dark:text-zinc-500">Hour</p>
                               <ScrollPicker
                                 items={getAllowedHours(endTimeValues.period)}
                                 selectedIndex={Math.max(0, getAllowedHours(endTimeValues.period).indexOf(endTimeValues.hour))}
@@ -1421,7 +1522,7 @@ export function BookingRequestForm() {
                               />
                             </div>
                             <div>
-                              <p className="mb-1.5 text-center text-[9px] font-bold uppercase text-zinc-400 dark:text-zinc-500">Minute</p>
+                              <p className="mb-1.5 text-center text-xs font-bold uppercase text-zinc-400 dark:text-zinc-500">Minute</p>
                               <ScrollPicker
                                 items={Array.from({ length: 12 }, (_, i) => String(i * 5).padStart(2, "0"))}
                                 selectedIndex={endTimeValues.minute / 5}
@@ -1431,7 +1532,7 @@ export function BookingRequestForm() {
                               />
                             </div>
                             <div>
-                              <p className="mb-1.5 text-center text-[9px] font-bold uppercase text-zinc-400 dark:text-zinc-500">AM/PM</p>
+                              <p className="mb-1.5 text-center text-xs font-bold uppercase text-zinc-400 dark:text-zinc-500">AM/PM</p>
                               <ScrollPicker
                                 items={["AM", "PM"]}
                                 selectedIndex={endTimeValues.period === "AM" ? 0 : 1}
@@ -1457,16 +1558,20 @@ export function BookingRequestForm() {
                 </div>
               </div>
               {endTimeError && (
-                <p id="end-time-error" role="alert" className="-mt-4 text-xs text-red-600 dark:text-red-400">
+                <p id="end-time-error" role="alert" className="text-xs text-red-600 dark:text-red-400">
                   {endTimeError}
                 </p>
               )}
 
+              </section>
+
+              <section aria-labelledby="section-event" className={sectionClass}>
+                {sectionHeader(3, "Event details", "section-event")}
               {/* Purpose/Description */}
               <div>
                 <label
                   htmlFor="purpose"
-                  className="block text-[10px] font-bold text-zinc-500 dark:text-zinc-400 uppercase tracking-widest mb-1.5"
+                  className="block text-xs font-bold text-zinc-500 dark:text-zinc-400 uppercase tracking-widest mb-1.5"
                 >
                   Specific Event <span className="text-rose-500">*</span>
                 </label>
@@ -1477,6 +1582,7 @@ export function BookingRequestForm() {
                   onChange={handleInputChange}
                   className="w-full bg-zinc-50 dark:bg-[#18181b] border border-zinc-200 dark:border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs text-zinc-900 dark:text-zinc-100 focus-visible:ring-2 focus-visible:ring-[#0F3B8C]/60 resize-none"
                   required
+                  {...errorProps("purpose")}
                 >
                   <option value="">Select a specific event</option>
                   {specificEventOptions.map((eventName) => (
@@ -1485,16 +1591,21 @@ export function BookingRequestForm() {
                     </option>
                   ))}
                 </select>
-                <p className="mt-2 text-[10px] text-zinc-400 dark:text-zinc-500">
+                {renderFieldError("purpose")}
+                <p className="mt-2 text-xs text-zinc-400 dark:text-zinc-500">
                   Choose the closest event type for this request.
                 </p>
               </div>
 
+              </section>
+
+              <section aria-labelledby="section-letter" className={sectionClass}>
+                {sectionHeader(4, "Letter and signatures", "section-letter")}
               {/* Optional Attachment */}
               <div>
                 <label
                   htmlFor="attachment"
-                  className="block text-[10px] font-bold text-zinc-500 dark:text-zinc-400 uppercase tracking-widest mb-1.5"
+                  className="block text-xs font-bold text-zinc-500 dark:text-zinc-400 uppercase tracking-widest mb-1.5"
                 >
                   Signed Request Letter (optional)
                 </label>
@@ -1546,11 +1657,13 @@ export function BookingRequestForm() {
                     type="file"
                     onChange={handleFileChange}
                     className="sr-only"
+                    {...errorProps("attachment")}
                   />
                 </div>
-                <p className="mt-2 text-[10px] text-zinc-400 dark:text-zinc-500">
+                <p className="mt-2 text-xs text-zinc-400 dark:text-zinc-500">
                   Upload any supporting documents (e.g., event plan, schedule). Maximum size: {formatBytes(MAX_ATTACHMENT_SIZE_BYTES)}.
                 </p>
+                {renderFieldError("attachment")}
                 {attachment && (
                   <div className="mt-3 flex items-center gap-3 rounded-xl border border-[#00A859]/30 bg-[#00A859]/10 px-4 py-3 text-xs font-bold text-[#007a41] dark:text-[#00A859]">
                     <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#00A859]/15">
@@ -1558,7 +1671,7 @@ export function BookingRequestForm() {
                     </div>
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm text-zinc-900 dark:text-zinc-100">{attachment.name}</p>
-                      <p className="mt-0.5 text-[10px] text-zinc-500 dark:text-zinc-400">Selected file ready for submission</p>
+                      <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">Selected file ready for submission</p>
                     </div>
                   </div>
                 )}
@@ -1569,7 +1682,7 @@ export function BookingRequestForm() {
                 <div>
                   <div className="flex items-center gap-2 mb-3">
                     <Shield className="w-5 h-5 text-[#00A859]" />
-                    <h3 className="text-[10px] font-black uppercase tracking-widest text-zinc-500 dark:text-zinc-400">
+                    <h3 className="text-xs font-black uppercase tracking-widest text-zinc-500 dark:text-zinc-400">
                       Required Signatures
                     </h3>
                   </div>
@@ -1614,7 +1727,7 @@ export function BookingRequestForm() {
                                 </p>
                               )}
                               <div className="mt-3">
-                                <label htmlFor={`priest-signatory-${index}`} className="block text-[10px] font-bold text-zinc-400 dark:text-zinc-500 uppercase mb-1">
+                                <label htmlFor={`priest-signatory-${index}`} className="block text-xs font-bold text-zinc-400 dark:text-zinc-500 uppercase mb-1">
                                   Priest Signatory
                                 </label>
                                 <select
@@ -1623,6 +1736,7 @@ export function BookingRequestForm() {
                                   value={signature.priestId ?? ""}
                                   onChange={(event) => handlePriestSelection(index, event.target.value)}
                                   className="w-full bg-zinc-50 dark:bg-[#18181b] border border-zinc-200 dark:border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs text-zinc-900 dark:text-zinc-100 focus-visible:ring-2 focus-visible:ring-[#0F3B8C]/60"
+                                  {...errorProps(`priest-signatory-${index}`)}
                                 >
                                   <option value="">{priestsLoading ? "Loading priests..." : "Select priest"}</option>
                                   {priests.map((priest) => (
@@ -1631,6 +1745,7 @@ export function BookingRequestForm() {
                                     </option>
                                   ))}
                                 </select>
+                                {renderFieldError(`priest-signatory-${index}`)}
                                 {signature.priestName && (
                                   <p className="mt-1 text-xs text-zinc-400 dark:text-zinc-500">
                                     Assigned to {signature.priestName}
@@ -1667,6 +1782,8 @@ export function BookingRequestForm() {
                 </div>
               )}
 
+              </section>
+
               {dssError && (
                 <div role="alert" className={alertBoxClass}>
                   <span>{dssError}</span>
@@ -1681,35 +1798,43 @@ export function BookingRequestForm() {
               )}
 
               {/* Form Actions */}
-              <div className="flex gap-2 justify-end pt-4 mt-4 border-t border-zinc-200 dark:border-zinc-800">
-                <button
+              {submitDisabled && !isSubmitting && !isLoadingDraft && !dssChecking && submitBlockers.length > 0 && (
+                <div className="text-sm text-zinc-700 dark:text-zinc-300">
+                  <p className="font-semibold">To submit, fix:</p>
+                  <ul className="mt-1 list-disc space-y-0.5 pl-5 text-xs">
+                    {submitBlockers.map((blocker) => (
+                      <li key={blocker}>{blocker}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              <div className="flex flex-col gap-2 border-t border-zinc-200 pt-4 sm:flex-row-reverse sm:justify-start dark:border-zinc-800">
+                <Button
                   type="submit"
-                  disabled={isSubmitting || isLoadingDraft || dssChecking || !canProceed}
-                  className="order-3 flex items-center gap-2 px-5 py-2 rounded-xl bg-[#0F3B8C] text-white font-bold text-xs transition-all duration-150 hover:bg-[#0d3380] hover:text-white active:scale-95 dark:hover:bg-[#1a4fab] dark:hover:text-white disabled:opacity-60 disabled:cursor-not-allowed"
+                  disabled={submitDisabled}
+                  className="w-full bg-brand text-white hover:bg-brand/90 hover:text-white dark:bg-brand dark:text-white dark:hover:bg-brand/90 dark:hover:text-white sm:w-auto"
                 >
-                  <Send className="w-4 h-4" />
-                  {isSubmitting ? "Submitting..." : isLoadingDraft ? "Loading Draft..." : dssChecking ? "Checking DSS..." : isRevision ? "Resubmit request" : draftId ? "Submit Draft" : "Submit Request"}
-                </button>
-                <button
+                  <Send />
+                  {isSubmitting ? "Submitting..." : isLoadingDraft ? "Loading Draft..." : dssChecking ? "Checking availability…" : isRevision ? "Resubmit request" : draftId ? "Submit Draft" : "Submit Request"}
+                </Button>
+                <Button
                   type="button"
+                  variant="outline"
                   onClick={(e) => handleSubmit(e, true)}
                   disabled={isSubmitting || isLoadingDraft || !canSaveDraft}
-                  className={`flex items-center gap-2 rounded-xl border border-zinc-300 bg-transparent px-5 py-2 text-xs font-bold text-zinc-700 transition-all duration-150 hover:border-zinc-400 hover:bg-zinc-100 hover:text-zinc-900 active:scale-95 dark:border-zinc-700 dark:text-zinc-300 dark:hover:border-zinc-600 dark:hover:bg-zinc-800 dark:hover:text-zinc-100 ${
-                    canSaveDraft
-                      ? ""
-                      : "opacity-50 cursor-not-allowed"
-                  }`}
+                  className="w-full sm:w-auto"
                 >
-                  <Save className="w-4 h-4" />
+                  <Save />
                   {isRevision ? "Save changes" : draftId ? "Update Draft" : "Save as Draft"}
-                </button>
-                <button
+                </Button>
+                <Button
                   type="button"
-                  onClick={() => navigate("/requester")}
-                  className="px-4 py-2 text-xs font-bold text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 transition-colors duration-150"
+                  variant="ghost"
+                  onClick={requestLeave}
+                  className="w-full border-transparent hover:border-transparent dark:border-transparent dark:hover:border-transparent sm:w-auto"
                 >
                   Cancel
-                </button>
+                </Button>
               </div>
             </form>
           </div>
@@ -1783,7 +1908,18 @@ export function BookingRequestForm() {
         </aside>
       </div>
 
-      </div>
+      <AlertDialog open={showLeaveDialog} onOpenChange={setShowLeaveDialog}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Discard your changes?</AlertDialogTitle>
+            <AlertDialogDescription>Your changes to this request have not been saved.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Keep editing</AlertDialogCancel>
+            <AlertDialogAction className="bg-red-600 text-white hover:bg-red-700" onClick={() => navigate("/requester")}>Discard</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

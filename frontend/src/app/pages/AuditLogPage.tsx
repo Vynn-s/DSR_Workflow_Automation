@@ -129,7 +129,7 @@ function formatAction(action: string): string {
     case "REQUEST_REVISION_REQUESTED":
       return "Requested Revision";
     case "DSS_EVALUATION":
-      return "DSS Evaluation";
+      return "Smart Assistant Check";
     case "EVENT_REPORT_SUBMITTED":
       return "Submitted Event Report";
     case "EVENT_REPORT_UPDATED":
@@ -394,7 +394,6 @@ export function AuditLogPage() {
         <PageHeader
           title="Audit Log & Reports"
           description="Who did what, and when. Filter by role, action, or date."
-          breadcrumbs={[{ label: "Dashboard", to: "/admin" }, { label: "Audit Log" }]}
         />
       </div>
 
@@ -403,7 +402,7 @@ export function AuditLogPage() {
       </p>
 
       {/* Filters */}
-      <div className="bg-white dark:bg-zinc-950/60 backdrop-blur-sm border border-zinc-200 dark:border-zinc-800 rounded-3xl p-6 mb-6">
+      <div className="bg-white dark:bg-zinc-950/60 backdrop-blur-sm border border-zinc-200 dark:border-zinc-800 rounded-2xl p-6 mb-6">
         <div className="flex items-center gap-2 mb-4">
           <Filter className="w-5 h-5 text-zinc-400 dark:text-zinc-500" />
           <h2 className="text-lg font-semibold text-zinc-900 dark:text-zinc-100">Filters</h2>
@@ -412,7 +411,7 @@ export function AuditLogPage() {
           <div className="flex-1">
             <label
               htmlFor="role-filter"
-              className="block text-xs font-black uppercase text-zinc-500 dark:text-zinc-400 mb-2"
+              className="block text-xs font-bold uppercase text-zinc-500 dark:text-zinc-400 mb-2"
             >
               Filter by Role
             </label>
@@ -432,7 +431,7 @@ export function AuditLogPage() {
           <div className="flex-1">
             <label
               htmlFor="action-filter"
-              className="block text-xs font-black uppercase text-zinc-500 dark:text-zinc-400 mb-2"
+              className="block text-xs font-bold uppercase text-zinc-500 dark:text-zinc-400 mb-2"
             >
               Filter by Action
             </label>
@@ -454,7 +453,7 @@ export function AuditLogPage() {
           <div className="flex-1">
             <label
               htmlFor="date-filter"
-              className="block text-xs font-black uppercase text-zinc-500 dark:text-zinc-400 mb-2"
+              className="block text-xs font-bold uppercase text-zinc-500 dark:text-zinc-400 mb-2"
             >
               Filter by Date
             </label>
@@ -474,7 +473,7 @@ export function AuditLogPage() {
               setFilterDate("");
               setPage(1);
             }}
-            className="px-4 py-2.5 border border-zinc-300 dark:border-zinc-700 text-zinc-900 dark:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-xl text-xs font-black transition-colors duration-150"
+            className="px-4 py-2.5 border border-zinc-300 dark:border-zinc-700 text-zinc-900 dark:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-xl text-xs font-bold transition-colors duration-150"
           >
             Clear Filters
           </button>
@@ -488,13 +487,13 @@ export function AuditLogPage() {
       )}
 
       {/* Audit Log Table */}
-      <div className="rounded-3xl border border-zinc-200 dark:border-zinc-800 bg-transparent overflow-hidden mb-8">
+      <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-transparent overflow-hidden mb-8">
         <div className="px-6 py-5 border-b border-zinc-200 dark:border-zinc-800 flex items-center gap-2">
           <Activity className="w-5 h-5 text-zinc-400 dark:text-zinc-500" />
           <h2 className="text-lg font-semibold text-zinc-900 dark:text-zinc-100">
             Activity Log
           </h2>
-          <span className="ml-auto px-3 py-1 bg-zinc-100 text-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 text-xs font-black rounded-full">
+          <span className="ml-auto px-3 py-1 bg-zinc-100 text-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 text-xs font-bold rounded-full">
             {auditTotal} entries
           </span>
         </div>
@@ -503,22 +502,22 @@ export function AuditLogPage() {
           <table className="w-full min-w-[800px]">
             <thead className="sticky top-0 z-10 bg-zinc-50 dark:bg-zinc-950 border-b border-zinc-200 dark:border-zinc-800">
               <tr>
-                <th className="px-6 py-4 text-left text-xs font-black text-zinc-600 dark:text-zinc-400 uppercase tracking-wider">
+                <th className="px-6 py-4 text-left text-xs font-bold text-zinc-600 dark:text-zinc-400 uppercase tracking-wider">
                   Timestamp
                 </th>
-                <th className="px-6 py-4 text-left text-xs font-black text-zinc-600 dark:text-zinc-400 uppercase tracking-wider">
+                <th className="px-6 py-4 text-left text-xs font-bold text-zinc-600 dark:text-zinc-400 uppercase tracking-wider">
                   User
                 </th>
-                <th className="px-6 py-4 text-left text-xs font-black text-zinc-600 dark:text-zinc-400 uppercase tracking-wider">
+                <th className="px-6 py-4 text-left text-xs font-bold text-zinc-600 dark:text-zinc-400 uppercase tracking-wider">
                   Role
                 </th>
-                <th className="px-6 py-4 text-left text-xs font-black text-zinc-600 dark:text-zinc-400 uppercase tracking-wider">
+                <th className="px-6 py-4 text-left text-xs font-bold text-zinc-600 dark:text-zinc-400 uppercase tracking-wider">
                   Action
                 </th>
-                <th className="px-6 py-4 text-left text-xs font-black text-zinc-600 dark:text-zinc-400 uppercase tracking-wider">
+                <th className="px-6 py-4 text-left text-xs font-bold text-zinc-600 dark:text-zinc-400 uppercase tracking-wider">
                   Details
                 </th>
-                <th className="px-6 py-4 text-center text-xs font-black text-zinc-600 dark:text-zinc-400 uppercase tracking-wider">
+                <th className="px-6 py-4 text-center text-xs font-bold text-zinc-600 dark:text-zinc-400 uppercase tracking-wider">
                   Actions
                 </th>
               </tr>

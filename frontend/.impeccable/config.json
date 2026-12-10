@@ -1,0 +1,14 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "overused-font",
+        "value": "plus jakarta sans",
+        "createdAt": "2026-12-10T09:18:34.828Z",
+        "reason": "Claude: frontend/DESIGN.md declares Plus Jakarta Sans as the app's single type family; task scope is UX clarity, not a rebrand"
+      }
+    ]
+  }
+}

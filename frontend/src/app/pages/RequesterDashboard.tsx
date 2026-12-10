@@ -497,7 +497,7 @@ export function RequesterDashboard() {
           <div ref={notificationRef} className="relative z-[120] isolate flex items-center gap-3">
           <Link
             to="/requester/new-request"
-            className="inline-flex items-center gap-2 rounded-xl bg-success px-4 py-2.5 text-sm font-semibold text-white shadow-md transition-all duration-150 hover:-translate-y-0.5 hover:bg-[#009950] hover:text-white hover:shadow-lg active:scale-95 dark:hover:bg-[#00bf65] dark:hover:text-white"
+            className="inline-flex items-center gap-2 rounded-xl bg-brand text-white hover:bg-[#0d3380] hover:text-white dark:bg-[#1a4fab] dark:hover:bg-[#2259c0] dark:hover:text-white px-4 py-2.5 text-sm font-semibold shadow-sm transition-all duration-150 active:scale-95"
           >
             <Plus className="w-4 h-4 !text-white" />
             New Request
@@ -506,11 +506,11 @@ export function RequesterDashboard() {
             onClick={() => setShowNotifications(!showNotifications)}
             aria-label="Notifications"
             aria-expanded={showNotifications}
-            className="relative p-3 rounded-xl border border-zinc-200 bg-white text-zinc-600 shadow-sm transition-colors duration-150 hover:border-[#0F3B8C]/40 hover:bg-[#0F3B8C]/5 hover:text-[#0F3B8C] dark:border-zinc-800 dark:bg-zinc-950/60 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+            className="relative p-3 rounded-xl border border-zinc-200 bg-white text-zinc-600 transition-colors duration-150 hover:border-[#0F3B8C]/40 hover:bg-[#0F3B8C]/5 hover:text-[#0F3B8C] dark:border-zinc-800 dark:bg-zinc-950/60 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
           >
             <Bell className="w-4 h-4" />
             {unreadCount > 0 && (
-              <span className="absolute -top-2 -right-2 min-w-5 h-5 px-1.5 bg-red-500 text-white dark:text-white text-xs font-black rounded-full flex items-center justify-center">
+              <span className="absolute -top-2 -right-2 min-w-5 h-5 px-1.5 bg-red-500 text-white dark:text-white text-xs font-bold rounded-full flex items-center justify-center">
                 {unreadCount}
               </span>
             )}
@@ -518,10 +518,10 @@ export function RequesterDashboard() {
 
           {showNotifications && (
             <div className="absolute right-0 top-full z-[130] mt-3 w-96 max-w-[calc(100vw-2rem)] overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-2xl shadow-zinc-900/15 dark:border-zinc-800 dark:bg-zinc-950">
-              <div className="px-5 py-4 border-b border-zinc-200 bg-gradient-to-br from-[#0F3B8C]/10 to-white dark:border-zinc-800 dark:from-[#0F3B8C]/25 dark:to-zinc-950">
+              <div className="px-5 py-4 border-b border-zinc-200 bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900/60">
                 <div className="flex items-center justify-between gap-3">
-                  <h3 className="font-black text-zinc-900 dark:text-zinc-100 text-sm">Notifications</h3>
-                  <span className="rounded-full bg-red-500/10 px-2.5 py-1 text-xs font-black text-red-500 dark:text-red-300">{unreadCount} unread</span>
+                  <h3 className="font-bold text-zinc-900 dark:text-zinc-100 text-sm">Notifications</h3>
+                  <span className="rounded-full bg-red-500/10 px-2.5 py-1 text-xs font-bold text-red-500 dark:text-red-300">{unreadCount} unread</span>
                 </div>
                 <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">Recent request updates</p>
               </div>
@@ -570,7 +570,7 @@ export function RequesterDashboard() {
             key={tab}
             onClick={() => setStatusFilter(String(tab))}
             aria-pressed={statusFilter === tab}
-            className={`text-left p-4 rounded-2xl border bg-white shadow-sm transition-all duration-150 hover:-translate-y-0.5 hover:border-[#0F3B8C]/30 hover:bg-[#0F3B8C]/5 hover:shadow-md active:scale-95 dark:bg-zinc-950/60 dark:border-zinc-800 dark:hover:bg-zinc-900 ${statusFilter === tab ? "ring-2 ring-[#0F3B8C]/40 border-[#0F3B8C]" : "border-zinc-200"}`}
+            className={`text-left p-4 rounded-2xl border bg-white transition-all duration-150 hover:-translate-y-0.5 hover:border-[#0F3B8C]/30 hover:bg-[#0F3B8C]/5 active:scale-95 dark:bg-zinc-950/60 dark:border-zinc-800 dark:hover:bg-zinc-900 ${statusFilter === tab ? "ring-2 ring-[#0F3B8C]/40 border-[#0F3B8C]" : "border-zinc-200"}`}
           >
             <span className="text-xs font-bold uppercase tracking-wider block text-zinc-500 dark:text-zinc-400">{label}</span>
             <span className={`mt-2 text-2xl font-bold block ${color}`}>{isLoading ? <SkeletonBlock className="h-8 w-10" /> : <AnimatedNumber value={Number(value)} />}</span>
@@ -579,7 +579,7 @@ export function RequesterDashboard() {
       </div>
 
       {isLoading ? (
-        <div className="rounded-3xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-950/60">
+        <div className="rounded-2xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-950/60">
           <SkeletonRows rows={4} />
         </div>
       ) : loadError ? (
@@ -589,13 +589,13 @@ export function RequesterDashboard() {
           icon={CalendarX}
           title="No requests yet"
           description="You haven't made any requests yet. Book at least 3 days before your event."
-          action={<Button asChild className="bg-success text-white hover:bg-[#009950] hover:text-white dark:bg-success dark:text-white dark:hover:bg-[#00bf65] dark:hover:text-white"><Link to="/requester/new-request"><Plus className="w-4 h-4" />New Request</Link></Button>}
+          action={<Button asChild className="bg-brand text-white hover:bg-[#0d3380] hover:text-white dark:bg-[#1a4fab] dark:hover:bg-[#2259c0] dark:hover:text-white"><Link to="/requester/new-request"><Plus className="w-4 h-4" />New Request</Link></Button>}
         />
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          <div className="lg:col-span-7 rounded-3xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950/60 backdrop-blur-md p-5 space-y-4 shadow-sm">
+          <div className="lg:col-span-7 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950/60 backdrop-blur-md p-5 space-y-4">
             <div>
-              <h2 className="text-lg font-black text-zinc-900 dark:text-zinc-100">Your requests</h2>
+              <h2 className="text-lg font-bold text-zinc-900 dark:text-zinc-100">Your requests</h2>
               <p className="text-xs text-zinc-500 dark:text-zinc-400">Select a request to see its progress and what to do next.</p>
             </div>
             <div className="relative">
@@ -614,7 +614,7 @@ export function RequesterDashboard() {
                   key={tab}
                   onClick={() => setStatusFilter(tab)}
                   aria-pressed={statusFilter === tab}
-                  className={`px-3 py-1.5 rounded-full text-xs font-black border ${statusFilter === tab ? "bg-brand text-white hover:bg-[#0d3380] hover:text-white dark:hover:bg-[#1a4fab] dark:hover:text-white border-brand" : "border-zinc-200 dark:border-zinc-800 text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100"}`}
+                  className={`px-3 py-1.5 rounded-full text-xs font-bold border ${statusFilter === tab ? "bg-brand text-white hover:bg-[#0d3380] hover:text-white dark:hover:bg-[#1a4fab] dark:hover:text-white border-brand" : "border-zinc-200 dark:border-zinc-800 text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100"}`}
                 >
                   {statusLabel(tab)}
                 </button>
@@ -640,19 +640,19 @@ export function RequesterDashboard() {
                       selectRequest(request);
                     }
                   }}
-                  className={`group p-4 rounded-2xl cursor-pointer transition-all duration-150 flex items-start justify-between gap-4 border border-l-4 hover:-translate-y-0.5 ${detailRequest?.id === request.id ? "border-brand bg-brand/5 shadow-md shadow-zinc-900/5 dark:bg-brand/15" : "border-zinc-200 border-l-zinc-200 hover:border-[#0F3B8C]/30 hover:border-l-[#0F3B8C] hover:bg-zinc-50 hover:shadow-sm dark:border-zinc-800 dark:border-l-zinc-800 dark:hover:bg-zinc-900/70"}`}
+                  className={`group p-4 rounded-2xl cursor-pointer transition-all duration-150 flex items-start justify-between gap-4 border border-l-4 hover:-translate-y-0.5 ${detailRequest?.id === request.id ? "border-brand bg-brand/5 dark:bg-brand/15" : "border-zinc-200 border-l-zinc-200 hover:border-[#0F3B8C]/30 hover:border-l-[#0F3B8C] hover:bg-zinc-50 dark:border-zinc-800 dark:border-l-zinc-800 dark:hover:bg-zinc-900/70"}`}
                 >
                   <div className="space-y-1.5 min-w-0">
                     <span className="text-xs font-mono font-bold text-zinc-400 dark:text-zinc-500">{formatRequestId(request.id)}</span>
                     <h3 className="text-xs font-extrabold truncate text-zinc-900 dark:text-zinc-100">{request.venue}</h3>
-                    <p className="text-[11px] truncate text-zinc-500 dark:text-zinc-400">{request.purpose}</p>
+                    <p className="text-xs truncate text-zinc-500 dark:text-zinc-400">{request.purpose}</p>
                     <p className="flex items-center gap-1.5 text-xs text-zinc-400 dark:text-zinc-500"><CalendarDays className="w-3 h-3" /> {request.date} • {request.time}</p>
                     {(request.status === "Revision Requested" || request.status === "Rejected") && request.approverRemarks && (
                       <p className={`line-clamp-1 text-xs font-semibold ${request.status === "Rejected" ? "text-red-700 dark:text-red-300" : "text-orange-700 dark:text-orange-300"}`}>Remarks: {request.approverRemarks}</p>
                     )}
                   </div>
                   <div className="flex shrink-0 flex-col items-end gap-1.5">
-                    <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-black rounded-full border ${statusBadgeClass(request.apiStatus)}`}>
+                    <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-bold rounded-full border ${statusBadgeClass(request.apiStatus)}`}>
                       {getStatusIcon(request.status)}
                       {statusLabel(request.status)}
                     </span>
@@ -663,7 +663,7 @@ export function RequesterDashboard() {
                           event.stopPropagation();
                           openReportModal(request, request.eventReport ? "view" : "file");
                         }}
-                        className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-black ${request.eventReport ? "bg-success/10 text-success" : "bg-brand/10 text-brand dark:text-blue-300"}`}
+                        className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-bold ${request.eventReport ? "bg-success/10 text-success" : "bg-brand/10 text-brand dark:text-blue-300"}`}
                       >
                         {request.eventReport ? <CheckCircle2 className="h-3 w-3" /> : <FileText className="h-3 w-3" />}
                         {request.eventReport ? "View Report" : "File Report"}
@@ -678,18 +678,18 @@ export function RequesterDashboard() {
               ))}
             </div>
           </div>
-          <div ref={detailRef} className="lg:col-span-5 scroll-mt-4 rounded-3xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950/60 backdrop-blur-md p-5 space-y-5 shadow-sm">
+          <div ref={detailRef} className="lg:col-span-5 scroll-mt-4 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950/60 backdrop-blur-md p-5 space-y-5">
             {detailRequest ? (
               <>
                 <div className="pb-3 border-b border-zinc-200 dark:border-zinc-800">
                   <div className="flex justify-between items-start gap-2">
                     <span className="text-xs font-mono text-zinc-400 dark:text-zinc-500 font-bold">{formatRequestId(detailRequest.id)}</span>
-                    <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-black rounded-full border ${statusBadgeClass(detailRequest.apiStatus)}`}>
+                    <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-bold rounded-full border ${statusBadgeClass(detailRequest.apiStatus)}`}>
                       {getStatusIcon(detailRequest.status)}
                       {statusLabel(detailRequest.status)}
                     </span>
                   </div>
-                  <h3 className="text-sm font-black mt-2 leading-snug text-zinc-900 dark:text-zinc-100">{detailRequest.purpose}</h3>
+                  <h3 className="text-sm font-bold mt-2 leading-snug text-zinc-900 dark:text-zinc-100">{detailRequest.purpose}</h3>
                   <p className="text-xs mt-1 text-zinc-500 dark:text-zinc-400">{detailRequest.venue}</p>
                 </div>
 
@@ -718,7 +718,7 @@ export function RequesterDashboard() {
                   </Alert>
                 )}
 
-                <div className="rounded-2xl border border-brand/30 bg-gradient-to-br from-brand/10 to-success/5 p-4">
+                <div className="rounded-2xl border border-brand/30 bg-zinc-50 dark:bg-zinc-900/60 p-4">
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex items-center gap-2">
                       <Sparkles className="h-4 w-4 text-gold" />
@@ -733,7 +733,7 @@ export function RequesterDashboard() {
                 {detailRequest.status === "Draft" && (
                   <Link
                     to={`/requester/new-request?draftId=${detailRequest.id}`}
-                    className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-success px-4 py-2.5 text-xs font-black text-white transition-all duration-150 hover:bg-[#009950] hover:text-white active:scale-95 dark:hover:bg-[#00bf65] dark:hover:text-white"
+                    className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-brand text-white hover:bg-[#0d3380] hover:text-white dark:bg-[#1a4fab] dark:hover:bg-[#2259c0] dark:hover:text-white px-4 py-2.5 text-xs font-bold transition-all duration-150 active:scale-95"
                   >
                     <FileEdit className="h-4 w-4 !text-white" />
                     Continue Editing
@@ -743,7 +743,7 @@ export function RequesterDashboard() {
                 {detailRequest.status === "Revision Requested" && (
                   <Link
                     to={`/requester/new-request?draftId=${detailRequest.id}`}
-                    className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-success px-4 py-2.5 text-xs font-black text-white transition-all duration-150 hover:bg-[#009950] hover:text-white active:scale-95 dark:hover:bg-[#00bf65] dark:hover:text-white"
+                    className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-brand text-white hover:bg-[#0d3380] hover:text-white dark:bg-[#1a4fab] dark:hover:bg-[#2259c0] dark:hover:text-white px-4 py-2.5 text-xs font-bold transition-all duration-150 active:scale-95"
                   >
                     <FileEdit className="h-4 w-4 !text-white" />
                     Edit &amp; resubmit
@@ -754,7 +754,7 @@ export function RequesterDashboard() {
                   <button
                     type="button"
                     onClick={() => setCancelTarget(detailRequest)}
-                    className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-red-200 bg-white px-4 py-2.5 text-xs font-black text-red-700 transition-colors hover:bg-red-50 dark:border-red-500/30 dark:bg-transparent dark:text-red-300 dark:hover:bg-red-500/10"
+                    className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-red-200 bg-white px-4 py-2.5 text-xs font-bold text-red-700 transition-colors hover:bg-red-50 dark:border-red-500/30 dark:bg-transparent dark:text-red-300 dark:hover:bg-red-500/10"
                   >
                     <Ban className="h-4 w-4" />
                     Cancel request
@@ -780,7 +780,7 @@ export function RequesterDashboard() {
                   const toneClass = { normal: "border-brand bg-brand text-white", orange: "border-orange-500 bg-orange-500 text-white", green: "border-success bg-success text-white", red: "border-red-600 bg-red-600 text-white" }[tone];
                   return (
                     <div className="space-y-3 pt-2">
-                      <h4 className="text-xs font-black uppercase tracking-widest text-zinc-500 dark:text-zinc-400">Request progress</h4>
+                      <h4 className="text-xs font-bold uppercase tracking-widest text-zinc-500 dark:text-zinc-400">Request progress</h4>
                       <ol className="flex flex-col gap-3 sm:flex-row sm:gap-2">
                         {steps.map((step, index) => {
                           const done = index < current || (index === current && tone === "green");
@@ -788,11 +788,11 @@ export function RequesterDashboard() {
                           const circle = isCurrent ? toneClass : done ? "border-success bg-success/10 text-success" : "border-zinc-200 bg-zinc-100 text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-500";
                           return (
                             <li key={index} aria-current={isCurrent ? "step" : undefined} className="flex items-start gap-3 sm:flex-1 sm:flex-col sm:items-start sm:gap-2">
-                              <div className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full border text-xs font-black ${circle}`}>
+                              <div className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full border text-xs font-bold ${circle}`}>
                                 {tone === "red" && isCurrent ? <XCircle className="h-4 w-4" /> : done || (isCurrent && tone === "green") ? <CheckCircle2 className="h-4 w-4" /> : index + 1}
                               </div>
                               <div className="min-w-0">
-                                <p className={`text-xs font-black ${isCurrent ? (tone === "orange" ? "text-orange-700 dark:text-orange-300" : tone === "red" ? "text-red-700 dark:text-red-300" : "text-zinc-900 dark:text-zinc-100") : done ? "text-zinc-900 dark:text-zinc-100" : "text-zinc-500 dark:text-zinc-400"}`}>{step.title}</p>
+                                <p className={`text-xs font-bold ${isCurrent ? (tone === "orange" ? "text-orange-700 dark:text-orange-300" : tone === "red" ? "text-red-700 dark:text-red-300" : "text-zinc-900 dark:text-zinc-100") : done ? "text-zinc-900 dark:text-zinc-100" : "text-zinc-500 dark:text-zinc-400"}`}>{step.title}</p>
                                 {step.date && <p className="text-xs text-zinc-500 dark:text-zinc-400">{step.date}</p>}
                               </div>
                             </li>
@@ -815,12 +815,12 @@ export function RequesterDashboard() {
       )}
 
       <Dialog open={reportRequest !== null} onOpenChange={(open) => { if (!open) closeReportModal(); }}>
-        <DialogContent className="max-w-lg rounded-3xl border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-zinc-950">
+        <DialogContent className="max-w-lg rounded-2xl border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-zinc-950">
           <DialogHeader>
             <div className="flex gap-3">
               <div className="rounded-xl bg-brand/10 p-2 dark:bg-brand/15"><FileText className="h-5 w-5 text-brand dark:text-blue-300" /></div>
               <div className="text-left">
-                <DialogTitle className="text-base font-black text-zinc-900 dark:text-zinc-100">Post-Event Report</DialogTitle>
+                <DialogTitle className="text-base font-bold text-zinc-900 dark:text-zinc-100">Post-Event Report</DialogTitle>
                 <DialogDescription className="text-xs text-zinc-500 dark:text-zinc-400">{reportRequest?.purpose}</DialogDescription>
               </div>
             </div>
@@ -851,9 +851,9 @@ export function RequesterDashboard() {
           <DialogFooter className="gap-3">
             <button type="button" onClick={closeReportModal} className="rounded-xl border border-zinc-300 bg-white px-4 py-2 text-sm font-semibold text-zinc-700 hover:bg-zinc-100 hover:text-zinc-950 dark:border-zinc-700 dark:bg-transparent dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-zinc-100">Cancel</button>
             {reportMode === "view" && reportRequest?.eventReport && Date.now() - new Date(reportRequest.eventReport.submittedAt).getTime() <= 24 * 60 * 60 * 1000 ? (
-              <button type="button" onClick={() => setReportMode("edit")} className="rounded-xl bg-[#00A859] px-4 py-2 text-sm font-semibold text-white hover:bg-[#009950] hover:text-white dark:hover:bg-[#00bf65] dark:hover:text-white">Edit Report</button>
+              <button type="button" onClick={() => setReportMode("edit")} className="rounded-xl bg-brand text-white hover:bg-[#0d3380] hover:text-white dark:bg-[#1a4fab] dark:hover:bg-[#2259c0] dark:hover:text-white px-4 py-2 text-sm font-semibold">Edit Report</button>
             ) : reportMode !== "view" ? (
-              <button type="button" onClick={saveEventReport} disabled={isSubmittingReport || reportText.trim().length < 10} className="rounded-xl bg-[#00A859] px-4 py-2 text-sm font-semibold text-white hover:bg-[#009950] hover:text-white disabled:cursor-not-allowed disabled:opacity-60 dark:hover:bg-[#00bf65] dark:hover:text-white">{isSubmittingReport ? "Submitting..." : "Submit Report"}</button>
+              <button type="button" onClick={saveEventReport} disabled={isSubmittingReport || reportText.trim().length < 10} className="rounded-xl bg-brand text-white hover:bg-[#0d3380] hover:text-white dark:bg-[#1a4fab] dark:hover:bg-[#2259c0] dark:hover:text-white px-4 py-2 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-60">{isSubmittingReport ? "Submitting..." : "Submit Report"}</button>
             ) : null}
           </DialogFooter>
         </DialogContent>

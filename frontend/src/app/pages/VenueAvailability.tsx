@@ -89,12 +89,6 @@ function convertToBookedSlot(request: ApiResponse['requests'][0]): BookedSlot {
 
 const ALL_VENUES_VALUE = "__all__";
 
-function dashboardPath(role?: string) {
-  if (role === "ADMIN") return "/admin";
-  if (role === "PARISH_SECRETARY" || role === "PARISH_PRIEST") return "/approver";
-  return "/requester";
-}
-
 function Legend() {
   const badge = "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-bold";
   return (
@@ -233,7 +227,7 @@ export function VenueAvailability() {
 
   if (isLoading) {
     return (
-      <div className="rounded-3xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-zinc-950/60">
+      <div className="rounded-2xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-zinc-950/60">
         <SkeletonRows rows={4} />
       </div>
     );
@@ -242,7 +236,7 @@ export function VenueAvailability() {
   if (error) {
     return (
       <div className="space-y-6">
-        <PageHeader title="Venue Availability" description={headerDescription} breadcrumbs={[{ label: "Dashboard", to: dashboardPath(user?.role) }, { label: "Venue Availability" }]} />
+        <PageHeader title="Venue Availability" description={headerDescription} />
         <ErrorState message={error} onRetry={() => void loadAvailability("initial")} />
       </div>
     );
@@ -320,16 +314,16 @@ export function VenueAvailability() {
   return (
     <div>
       <div className="mb-10">
-        <PageHeader title="Venue Availability" description={headerDescription} breadcrumbs={[{ label: "Dashboard", to: dashboardPath(user?.role) }, { label: "Venue Availability" }]} />
+        <PageHeader title="Venue Availability" description={headerDescription} />
       </div>
 
       {/* Controls: Venue Selector and View Toggle */}
-      <div className="mb-8 flex flex-col lg:flex-row lg:items-end justify-between gap-6 rounded-3xl border border-zinc-200 bg-white p-5 shadow-sm dark:border-zinc-800 dark:bg-zinc-950/60">
+      <div className="mb-8 flex flex-col lg:flex-row lg:items-end justify-between gap-6 rounded-2xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-950/60">
         {/* Venue Selector */}
         <div className="flex-1">
           <label
             htmlFor="venue-select"
-            className="block text-xs font-black uppercase text-zinc-600 dark:text-zinc-400 mb-2"
+            className="block text-xs font-bold uppercase text-zinc-600 dark:text-zinc-400 mb-2"
           >
             Select Venue
           </label>
@@ -354,7 +348,7 @@ export function VenueAvailability() {
               className="px-4 py-2.5 bg-[#0F3B8C] !text-white hover:bg-[#0d3380] hover:!text-white dark:hover:bg-[#1a4fab] dark:hover:!text-white rounded-xl transition-colors duration-150 disabled:opacity-60 disabled:cursor-not-allowed inline-flex shrink-0 items-center gap-2"
             >
               <RefreshCw className={`w-4 h-4 !text-white ${isRefreshing ? "animate-spin" : ""}`} />
-              <span className="text-xs font-black !text-white">
+              <span className="text-xs font-bold !text-white">
                 {isRefreshing ? "Refreshing" : "Refresh"}
               </span>
             </button>
@@ -394,9 +388,9 @@ export function VenueAvailability() {
 
       {/* List View */}
       {viewMode === "list" && (
-        <div className="rounded-3xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950/60 overflow-hidden shadow-sm">
+        <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950/60 overflow-hidden">
           <div className="px-8 py-6 border-b border-zinc-200 dark:border-zinc-800">
-            <h2 className="font-black text-zinc-900 dark:text-zinc-100 text-xl">
+            <h2 className="font-bold text-zinc-900 dark:text-zinc-100 text-xl">
               Schedule for {selectedVenue === ALL_VENUES_VALUE ? "All Venues" : selectedVenue}
             </h2>
             <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
@@ -410,7 +404,7 @@ export function VenueAvailability() {
                 {bookedSlots.map((slot, index) => (
                   <div
                     key={index}
-                    className={`rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950/60 p-6 transition-colors duration-150 border-l-4 shadow-sm hover:bg-zinc-50 dark:hover:bg-zinc-900/70 ${slot.status === "Approved" ? "border-l-[#00A859]" : "border-l-[#C99700]"}`}
+                    className={`rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950/60 p-6 transition-colors duration-150 border-l-4 hover:bg-zinc-50 dark:hover:bg-zinc-900/70 ${slot.status === "Approved" ? "border-l-[#00A859]" : "border-l-[#C99700]"}`}
                   >
                     {/* Header with Request ID and Status */}
                     <div className="flex items-center justify-between mb-5 pb-4 border-b border-zinc-200 dark:border-zinc-800">
@@ -428,13 +422,13 @@ export function VenueAvailability() {
 
                     <div className="grid grid-cols-1 gap-4 sm:grid-cols-3 sm:gap-6 mb-5">
                       <div>
-                        <p className="text-xs font-black text-zinc-600 dark:text-zinc-400 uppercase tracking-wider mb-2">Date</p>
+                        <p className="text-xs font-bold text-zinc-600 dark:text-zinc-400 uppercase tracking-wider mb-2">Date</p>
                         <p className="text-sm font-bold text-zinc-900 dark:text-zinc-100">
                           {slot.date}
                         </p>
                       </div>
                       <div>
-                        <p className="text-xs font-black text-zinc-600 dark:text-zinc-400 uppercase tracking-wider mb-2">Time</p>
+                        <p className="text-xs font-bold text-zinc-600 dark:text-zinc-400 uppercase tracking-wider mb-2">Time</p>
                         <div className="flex items-center gap-2">
                           <Clock className="w-4 h-4 text-zinc-600 dark:text-zinc-400" />
                           <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
@@ -444,7 +438,7 @@ export function VenueAvailability() {
                       </div>
                       {slot.attendees && (
                         <div>
-                          <p className="text-xs font-black text-zinc-600 dark:text-zinc-400 uppercase tracking-wider mb-2">Attendees</p>
+                          <p className="text-xs font-bold text-zinc-600 dark:text-zinc-400 uppercase tracking-wider mb-2">Attendees</p>
                           <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
                             {slot.attendees} people
                           </p>
@@ -453,13 +447,13 @@ export function VenueAvailability() {
                     </div>
 
                     <div className="mb-5 pb-5 border-b border-zinc-200 dark:border-zinc-800">
-                        <p className="text-xs font-black text-zinc-600 dark:text-zinc-400 uppercase tracking-wider mb-2">Purpose</p>
+                        <p className="text-xs font-bold text-zinc-600 dark:text-zinc-400 uppercase tracking-wider mb-2">Purpose</p>
                       <p className="text-sm text-zinc-900 dark:text-zinc-100 font-medium">{slot.purpose}</p>
                     </div>
 
                     {selectedVenue === ALL_VENUES_VALUE && (
                       <div className="mb-5 pb-5 border-b border-zinc-200 dark:border-zinc-800">
-                        <p className="text-xs font-black text-zinc-600 dark:text-zinc-400 uppercase tracking-wider mb-2">Venue</p>
+                        <p className="text-xs font-bold text-zinc-600 dark:text-zinc-400 uppercase tracking-wider mb-2">Venue</p>
                         <p className="text-sm text-zinc-900 dark:text-zinc-100 font-medium">{slot.venueName}</p>
                       </div>
                     )}
@@ -467,7 +461,7 @@ export function VenueAvailability() {
                     {/* Requester and Approver */}
                     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                       <div>
-                        <p className="text-xs font-black text-zinc-600 dark:text-zinc-400 uppercase tracking-wider mb-2">Requested By</p>
+                        <p className="text-xs font-bold text-zinc-600 dark:text-zinc-400 uppercase tracking-wider mb-2">Requested By</p>
                         <div className="flex items-start gap-2 bg-white dark:bg-zinc-950/60 p-3 rounded-lg border border-zinc-200 dark:border-zinc-800">
                           <User className="w-4 h-4 text-blue-600 mt-0.5" />
                           <div>
@@ -483,7 +477,7 @@ export function VenueAvailability() {
 
                       {slot.status === "Approved" && slot.approver && (
                         <div>
-                          <p className="text-xs font-black text-zinc-600 dark:text-zinc-400 uppercase tracking-wider mb-2">Approved By</p>
+                          <p className="text-xs font-bold text-zinc-600 dark:text-zinc-400 uppercase tracking-wider mb-2">Approved By</p>
                           <div className="flex items-start gap-2 bg-white dark:bg-zinc-950/60 p-3 rounded-lg border border-[#00A859]/20">
                             <UserCheck className="w-4 h-4 text-emerald-600 mt-0.5" />
                             <div>
@@ -502,7 +496,7 @@ export function VenueAvailability() {
 
                       {slot.status === "Pending" && (
                         <div>
-                          <p className="text-xs font-black text-zinc-600 dark:text-zinc-400 uppercase tracking-wider mb-2">Status</p>
+                          <p className="text-xs font-bold text-zinc-600 dark:text-zinc-400 uppercase tracking-wider mb-2">Status</p>
                           <div className="bg-[#C99700]/10 border border-[#C99700]/20 rounded-lg p-3">
                             <p className="text-xs text-amber-800 dark:text-amber-300 font-medium">
                               Awaiting approval
@@ -527,11 +521,11 @@ export function VenueAvailability() {
 
       {/* Calendar View */}
       {viewMode === "calendar" && (
-          <div className="rounded-3xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950/60 overflow-hidden shadow-sm">
+          <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950/60 overflow-hidden">
           {/* Calendar Header */}
           <div className="px-4 py-4 sm:px-8 sm:py-6 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between gap-3">
             <div>
-              <h2 className="font-black text-zinc-900 dark:text-zinc-100 text-xl">
+              <h2 className="font-bold text-zinc-900 dark:text-zinc-100 text-xl">
                 {selectedVenue === ALL_VENUES_VALUE ? "All Venues" : selectedVenue} - {currentMonthName} {currentYear}
               </h2>
               <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">Click on a date to see booking details</p>
@@ -560,7 +554,7 @@ export function VenueAvailability() {
             {/* Day Headers */}
             <div className="grid grid-cols-7 gap-1 sm:gap-2 mb-3">
               {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((day) => (
-                <div key={day} className="text-center py-2 sm:py-3 font-black text-xs text-zinc-500 dark:text-zinc-400 uppercase tracking-wider bg-zinc-100 dark:bg-zinc-950 rounded-xl">
+                <div key={day} className="text-center py-2 sm:py-3 font-bold text-xs text-zinc-500 dark:text-zinc-400 uppercase tracking-wider bg-zinc-100 dark:bg-zinc-950 rounded-xl">
                   {day}
                 </div>
               ))}
@@ -585,7 +579,7 @@ export function VenueAvailability() {
                     aria-label={`${currentMonthName} ${day}, ${currentYear}: ${bookings.length} event${bookings.length === 1 ? "" : "s"}`}
                     disabled={!hasBookings}
                     onClick={() => hasBookings && setSelectedDayBookings(bookings)}
-                    className={`aspect-square min-w-0 overflow-visible rounded-xl sm:rounded-2xl p-1 sm:p-3 text-left transition-colors duration-150 group relative border bg-white dark:bg-zinc-950/60 shadow-sm ${
+                    className={`aspect-square min-w-0 overflow-visible rounded-xl sm:rounded-2xl p-1 sm:p-3 text-left transition-colors duration-150 group relative border bg-white dark:bg-zinc-950/60 ${
                       hasBookings
                         ? hasApproved && hasPending
                           ? "border-zinc-200 dark:border-zinc-800 border-l-4 border-l-[#C99700] cursor-pointer"

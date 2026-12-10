@@ -5,7 +5,6 @@ import { Bell, CheckCircle2, XCircle, Clock, Trash2, Check, FileEdit, ArrowRight
 import api from "../../lib/api";
 import { formatRequestId } from "../../lib/requestId";
 import { useAuth } from "../../context/AuthContext";
-import { roleDashboards } from "../../components/ProtectedRoute";
 import { EmptyState, ErrorState, PageHeader, SkeletonRows } from "../components/ui/page";
 import { Button } from "../components/ui/button";
 
@@ -35,7 +34,6 @@ function formatTime(value: string) {
 export function NotificationCenter() {
   const { user } = useAuth();
   const requestPath = (id: string) => `${user?.role === "REQUESTER" ? "/requester" : "/approver"}?requestId=${encodeURIComponent(id)}`;
-  const dashboardPath = (user && roleDashboards[user.role]) || "/login";
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [filter, setFilter] = useState<"all" | "unread">("all");
@@ -153,7 +151,6 @@ export function NotificationCenter() {
         <PageHeader
           title="Notification Center"
           description="Updates about your requests and decisions. Open one to see the request."
-          breadcrumbs={[{ label: "Dashboard", to: dashboardPath }, { label: "Notifications" }]}
           actions={unreadCount > 0 ? (
             <Button variant="outline" size="sm" onClick={markAllAsRead}>
               <Check />

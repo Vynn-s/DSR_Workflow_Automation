@@ -48,7 +48,9 @@ export function Layout({ role }: LayoutProps) {
   const [unread, setUnread] = useState(0);
   const [theme, setTheme] = useState<"light" | "dark">(() => {
     if (typeof window === "undefined") return "dark";
-    return (localStorage.getItem("theme") as "light" | "dark" | null) ?? "dark";
+    const saved = localStorage.getItem("theme");
+    if (saved === "light" || saved === "dark") return saved;
+    return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
   });
 
   useEffect(() => {
@@ -145,7 +147,7 @@ export function Layout({ role }: LayoutProps) {
               <Bell className="w-4 h-4" aria-hidden="true" />
               Notifications
               {unread > 0 && (
-                <span className="ml-0.5 min-w-5 rounded-full bg-red-600 px-1.5 text-center text-[11px] font-bold leading-5 text-white">
+                <span className="ml-0.5 min-w-5 rounded-full bg-red-600 px-1.5 text-center text-xs font-bold leading-5 text-white">
                   {unread > 99 ? "99+" : unread}
                 </span>
               )}

@@ -1,0 +1,216 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-10T08:57:11.788525Z",
+  "title": "Design System: CathedralFlow",
+  "extensions": {
+    "colorMeta": {
+      "ledger-blue": {
+        "role": "primary",
+        "displayName": "Ledger Blue",
+        "canonical": "#0F3B8C",
+        "tonalRamp": [
+          "#071B42",
+          "#0B2F70",
+          "#0F3B8C",
+          "#1E4FB0",
+          "#3B6FD0",
+          "#7FA2E4",
+          "#BFD0F2",
+          "#EEF3FC"
+        ]
+      },
+      "approved-green": {
+        "role": "secondary",
+        "displayName": "Approved Green",
+        "canonical": "#007A41",
+        "tonalRamp": [
+          "#00331B",
+          "#005A30",
+          "#007A41",
+          "#00A859",
+          "#34C27E",
+          "#7ADBAA",
+          "#BFEFD5",
+          "#ECFBF3"
+        ]
+      },
+      "pending-amber": {
+        "role": "tertiary",
+        "displayName": "Pending Amber",
+        "canonical": "#B45309"
+      },
+      "rejected-red": {
+        "role": "tertiary",
+        "displayName": "Rejected Red",
+        "canonical": "#B91C1C"
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Ink",
+        "canonical": "#18181B",
+        "tonalRamp": [
+          "#09090B",
+          "#18181B",
+          "#27272A",
+          "#52525B",
+          "#A1A1AA",
+          "#E4E4E7",
+          "#F4F4F5",
+          "#FAFAFA"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Page titles via PageHeader."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Card and section headings."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Content and descriptions."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Field labels, badges, metadata. 12px floor."
+      }
+    },
+    "shadows": [
+      {
+        "name": "float",
+        "value": "0 10px 30px rgb(0 0 0 / 0.12)",
+        "purpose": "Dialogs, popovers, menus only."
+      },
+      {
+        "name": "hairline",
+        "value": "0 1px 2px rgb(0 0 0 / 0.05)",
+        "purpose": "Active nav item, primary button."
+      }
+    ],
+    "motion": [
+      {
+        "name": "state",
+        "value": "150ms ease",
+        "purpose": "Colour/border transitions; respect prefers-reduced-motion."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "sm",
+        "value": "640px"
+      },
+      {
+        "name": "md",
+        "value": "768px"
+      },
+      {
+        "name": "lg",
+        "value": "1024px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The single primary action per view.",
+      "html": "<button class=\"ds-btn-primary\">Submit request</button>",
+      "css": ".ds-btn-primary{background:#0F3B8C;color:#fff;border:0;border-radius:12px;height:40px;padding:0 16px;font:600 14px 'Plus Jakarta Sans',sans-serif;transition:background 150ms}.ds-btn-primary:hover{background:#0B2F70}.ds-btn-primary:focus-visible{outline:2px solid #0F3B8C;outline-offset:2px}"
+    },
+    {
+      "name": "Outline Button",
+      "kind": "button",
+      "refersTo": "button-outline",
+      "description": "Secondary actions: Save draft, Cancel, Try again.",
+      "html": "<button class=\"ds-btn-outline\">Save draft</button>",
+      "css": ".ds-btn-outline{background:transparent;color:#18181B;border:1px solid #D4D4D8;border-radius:12px;height:40px;padding:0 16px;font:600 14px 'Plus Jakarta Sans',sans-serif}.ds-btn-outline:hover{background:#F4F4F5}.ds-btn-outline:focus-visible{outline:2px solid #0F3B8C;outline-offset:2px}"
+    },
+    {
+      "name": "Text Input",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "Form field with label and inline error.",
+      "html": "<label class=\"ds-field\"><span>Expected attendees</span><input class=\"ds-input\" placeholder=\"e.g. 40\"></label>",
+      "css": ".ds-field{display:grid;gap:6px;font:600 12px 'Plus Jakarta Sans',sans-serif;color:#52525B}.ds-input{height:40px;padding:0 14px;border:1px solid #E4E4E7;border-radius:12px;font:400 14px 'Plus Jakarta Sans',sans-serif;color:#18181B}.ds-input:focus{outline:none;border-color:#0F3B8C;box-shadow:0 0 0 3px rgb(15 59 140/.35)}"
+    },
+    {
+      "name": "Navigation",
+      "kind": "nav",
+      "refersTo": "nav-item-active",
+      "description": "Wrapping role nav; active item solid blue.",
+      "html": "<nav class=\"ds-nav\"><a class=\"ds-nav-item is-active\">My Requests</a><a class=\"ds-nav-item\">New Request</a><a class=\"ds-nav-item\">Notifications <b>3</b></a></nav>",
+      "css": ".ds-nav{display:flex;flex-wrap:wrap;gap:8px}.ds-nav-item{border:1px solid #D4D4D8;border-radius:12px;padding:8px 16px;font:600 12px 'Plus Jakarta Sans',sans-serif;color:#3F3F46}.ds-nav-item:hover{background:#F4F4F5}.ds-nav-item.is-active{background:#0F3B8C;border-color:#0F3B8C;color:#fff}.ds-nav-item b{background:#DC2626;color:#fff;border-radius:999px;padding:0 6px;margin-left:4px;font-size:11px}"
+    },
+    {
+      "name": "Status Badge",
+      "kind": "chip",
+      "refersTo": "status-badge",
+      "description": "Request status from lib/status.ts.",
+      "html": "<span class=\"ds-badge ds-pending\">Pending</span> <span class=\"ds-badge ds-approved\">Approved</span>",
+      "css": ".ds-badge{display:inline-block;border:1px solid;border-radius:999px;padding:2px 10px;font:600 12px 'Plus Jakarta Sans',sans-serif}.ds-pending{background:#FFFBEB;color:#92400E;border-color:#FDE68A}.ds-approved{background:#00A8591A;color:#007A41;border-color:#00A85940}"
+    },
+    {
+      "name": "Card",
+      "kind": "card",
+      "refersTo": "card",
+      "description": "Flat bordered container.",
+      "html": "<div class=\"ds-card\"><h3>Pending requests</h3><p>3 requests waited over 48 hours.</p></div>",
+      "css": ".ds-card{background:#fff;border:1px solid #E4E4E7;border-radius:16px;padding:24px;font:400 14px 'Plus Jakarta Sans',sans-serif;color:#18181B}.ds-card h3{margin:0 0 4px;font-size:18px;font-weight:600}.ds-card p{margin:0;color:#52525B}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Parish Ledger",
+    "overview": "CathedralFlow should read like a well-kept ledger: calm, orderly, and easy to trust. Each page holds a single clear entry: a title that says where you are, one line saying what the page is for, and one obvious next step. Colour is kept for meaning: one blue for \"do this\", and the status colours for \"this is where your request stands\".",
+    "keyCharacteristics": [
+      "Flat, bordered surfaces; shadows only on things that float.",
+      "One accent blue for action, and status colours for state, never for decoration.",
+      "One sans-serif family, five sizes, 12px floor.",
+      "Works identically in light and dark mode."
+    ],
+    "rules": [
+      {
+        "name": "The One Blue Rule",
+        "body": "Only Ledger Blue means \"primary action\". Green never decorates a button. It only ever means approved or success.",
+        "section": "colors"
+      },
+      {
+        "name": "The Status Source Rule",
+        "body": "Status colours come from lib/status.ts. A page never invents its own status colours.",
+        "section": "colors"
+      },
+      {
+        "name": "The 12px Floor Rule",
+        "body": "No text smaller than 12px.",
+        "section": "typography"
+      },
+      {
+        "name": "The Weight Budget Rule",
+        "body": "Use weights 400, 600 and 700 only; font-black is retired.",
+        "section": "typography"
+      },
+      {
+        "name": "The Flat Page Rule",
+        "body": "Cards never carry a resting shadow.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do give every page a PageHeader with one primary action.",
+      "Do use Ledger Blue for the single primary action and outline buttons for everything else.",
+      "Do take status colour and wording from lib/status.ts.",
+      "Do show business rules before the user can break them.",
+      "Do check every change at 375px and 1440px, in light and dark mode."
+    ],
+    "donts": [
+      "Don't use gradients, glows, or marketing-style hero banners inside the app.",
+      "Don't use green, gold or any second colour as a primary button.",
+      "Don't set text below 12px or use font-black.",
+      "Don't put a resting shadow on a card.",
+      "Don't hardcode hex colours in pages."
+    ]
+  }
+}

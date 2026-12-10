@@ -177,24 +177,24 @@ function getDssTone(decision?: DSSRecommendation["decision"]) {
   switch (decision) {
     case "approve":
       return {
-        panel: "border-emerald-300 bg-gradient-to-br from-emerald-50 via-emerald-100/40 to-emerald-50",
-        icon: "bg-gradient-to-br from-emerald-500 to-emerald-600 shadow-emerald-500/40",
-        badge: "bg-emerald-600 text-white dark:text-white shadow-emerald-600/30",
+        panel: "border-emerald-300 bg-emerald-50",
+        icon: "bg-emerald-500",
+        badge: "bg-emerald-600 text-white dark:text-white",
         accent: "text-emerald-700",
       };
     case "review":
       return {
-        panel: "border-amber-300 bg-gradient-to-br from-amber-50 via-amber-100/40 to-amber-50",
-        icon: "bg-gradient-to-br from-amber-500 to-amber-600 shadow-amber-500/40",
-        badge: "bg-amber-600 text-white dark:text-white shadow-amber-600/30",
+        panel: "border-amber-300 bg-amber-50",
+        icon: "bg-amber-500",
+        badge: "bg-amber-600 text-white dark:text-white",
         accent: "text-amber-700",
       };
     case "reject":
     default:
       return {
-        panel: "border-rose-300 bg-gradient-to-br from-rose-50 via-rose-100/40 to-rose-50",
-        icon: "bg-gradient-to-br from-rose-500 to-rose-600 shadow-rose-500/40",
-        badge: "bg-rose-600 text-white dark:text-white shadow-rose-600/30",
+        panel: "border-rose-300 bg-rose-50",
+        icon: "bg-rose-500",
+        badge: "bg-rose-600 text-white dark:text-white",
         accent: "text-rose-700",
       };
   }
@@ -456,7 +456,7 @@ export function ApproverDashboard() {
         console.warn("Failed to evaluate DSS for selected request", serverMessage ?? error);
         if (isMounted) {
           setSelectedRequest((current) => (current?.id === selectedRequest.id ? { ...current, dssRecommendation: undefined } : current));
-          setDssError(serverMessage ?? "Unable to load DSS guidance right now.");
+          setDssError(serverMessage ?? "The smart assistant couldn't check this request. You can still decide.");
         }
       } finally {
         if (isMounted) {
@@ -663,7 +663,7 @@ export function ApproverDashboard() {
           <button
             type="button"
             onClick={() => navigate("/admin")}
-            className="inline-flex w-fit items-center gap-2 rounded-xl border border-[#0F3B8C]/20 bg-[#0F3B8C]/10 px-4 py-2 text-xs font-black text-[#0F3B8C] hover:bg-[#0F3B8C] hover:text-white dark:text-blue-300 dark:hover:text-white"
+            className="inline-flex w-fit items-center gap-2 rounded-xl border border-[#0F3B8C]/20 bg-[#0F3B8C]/10 px-4 py-2 text-xs font-bold text-[#0F3B8C] hover:bg-[#0F3B8C] hover:text-white dark:text-blue-300 dark:hover:text-white"
           >
             <ArrowLeft className="h-4 w-4" />
             Back to Admin
@@ -684,7 +684,7 @@ export function ApproverDashboard() {
               {actionError}
             </div>
           )}
-          <div className="rounded-3xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950/60 backdrop-blur-md p-5 space-y-4 shadow-sm">
+          <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950/60 backdrop-blur-md p-5 space-y-4">
             <Tabs value={activeTab} onValueChange={handleTabChange}>
               <TabsList className="w-full">
                 <TabsTrigger value="queue">Queue ({requests.length})</TabsTrigger>
@@ -694,8 +694,8 @@ export function ApproverDashboard() {
 
             <div>
               <div className="flex items-center justify-between mb-3">
-                <h3 className="text-sm font-black text-zinc-900 dark:text-zinc-100">{activeTab === "queue" ? "Pending Requests" : "Decided Requests"}</h3>
-                <span className="text-xs font-black text-amber-700 dark:text-amber-300">{displayRequests.length} {activeTab === "queue" ? "pending" : "decided"}</span>
+                <h3 className="text-sm font-bold text-zinc-900 dark:text-zinc-100">{activeTab === "queue" ? "Pending Requests" : "Decided Requests"}</h3>
+                <span className="text-xs font-bold text-amber-700 dark:text-amber-300">{displayRequests.length} {activeTab === "queue" ? "pending" : "decided"}</span>
               </div>
               {(activeTab === "queue" && requestsLoading) || (activeTab === "archive" && archiveLoading) ? (
                 <SkeletonRows rows={4} />
@@ -709,15 +709,15 @@ export function ApproverDashboard() {
                     <button key={request.id} onClick={() => selectRequest(request)} aria-current={selectedRequest?.id === request.id ? "true" : undefined} className={`w-full text-left p-4 rounded-2xl border border-l-4 transition-colors duration-150 ${selectedRequest?.id === request.id ? "border-[#0F3B8C] ring-2 ring-[#0F3B8C]/25 bg-[#0F3B8C]/5 dark:bg-[#0F3B8C]/15" : "border-zinc-200 border-l-zinc-200 dark:border-zinc-800 dark:border-l-zinc-800 bg-transparent hover:border-[#0F3B8C]/30 hover:border-l-[#0F3B8C] hover:bg-zinc-50 dark:hover:bg-zinc-900/70"}`}>
                       <div className="flex items-start justify-between gap-3">
                         <div className="min-w-0">
-                          <p className="text-xs font-mono font-black text-zinc-400 dark:text-zinc-500">{formatRequestId(request.id)}</p>
-                          <p className="text-xs font-black truncate text-zinc-900 dark:text-zinc-100">{request.venue}</p>
-                          <p className="text-[11px] truncate mt-1 text-zinc-500 dark:text-zinc-400">{request.purpose}</p>
-                          <p className="text-[11px] truncate text-zinc-500 dark:text-zinc-400">{request.requester}</p>
+                          <p className="text-xs font-mono font-bold text-zinc-400 dark:text-zinc-500">{formatRequestId(request.id)}</p>
+                          <p className="text-xs font-bold truncate text-zinc-900 dark:text-zinc-100">{request.venue}</p>
+                          <p className="text-xs truncate mt-1 text-zinc-500 dark:text-zinc-400">{request.purpose}</p>
+                          <p className="text-xs truncate text-zinc-500 dark:text-zinc-400">{request.requester}</p>
                         </div>
                         {activeTab === "queue" ? (
-                          <span className={`shrink-0 px-2.5 py-1 text-xs font-black rounded-full border ${statusBadgeClass(request.queueStatus)}`}>{waitingLabel(request.createdAt)}</span>
+                          <span className={`shrink-0 px-2.5 py-1 text-xs font-bold rounded-full border ${statusBadgeClass(request.queueStatus)}`}>{waitingLabel(request.createdAt)}</span>
                         ) : (
-                          <span className={`shrink-0 px-2.5 py-1 text-xs font-black rounded-full border ${statusBadgeClass(request.status)}`}>{statusLabel(request.status)}</span>
+                          <span className={`shrink-0 px-2.5 py-1 text-xs font-bold rounded-full border ${statusBadgeClass(request.status)}`}>{statusLabel(request.status)}</span>
                         )}
                       </div>
                       <div className="grid grid-cols-2 gap-2 mt-3 text-xs text-zinc-400 dark:text-zinc-500">
@@ -737,15 +737,15 @@ export function ApproverDashboard() {
             <div className="rounded-2xl p-4 border bg-zinc-50 dark:bg-zinc-900/70 border-zinc-200 dark:border-zinc-800">
               <div className="flex items-center justify-between gap-3">
                 <div>
-                  <h2 className="text-sm font-black text-zinc-900 dark:text-zinc-100">Live Venue Catalog</h2>
-                  <p className="text-[11px] text-zinc-500 dark:text-zinc-400">Venues available for booking</p>
+                  <h2 className="text-sm font-bold text-zinc-900 dark:text-zinc-100">Live Venue Catalog</h2>
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400">Venues available for booking</p>
                 </div>
                 <span className="text-2xl font-bold text-[#00A859]">{venuesLoading ? "..." : <AnimatedNumber value={venues.length} />}</span>
               </div>
               <div className="grid grid-cols-2 gap-2 mt-3">
                 {venues.slice(0, 4).map((venue) => (
                   <div key={venue.id} className="rounded-xl px-3 py-2 border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950/50">
-                    <p className="text-xs font-black truncate text-zinc-900 dark:text-zinc-200">{venue.name}</p>
+                    <p className="text-xs font-bold truncate text-zinc-900 dark:text-zinc-200">{venue.name}</p>
                     <p className="text-xs text-zinc-400 dark:text-zinc-500">{venue.capacity} seats</p>
                   </div>
                 ))}
@@ -756,27 +756,27 @@ export function ApproverDashboard() {
 
         <div ref={detailRef} className="lg:col-span-8 space-y-4 scroll-mt-4">
           {selectedRequest ? (
-            <div className="rounded-3xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950/60 backdrop-blur-md p-5 space-y-5 shadow-sm">
+            <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950/60 backdrop-blur-md p-5 space-y-5">
               <div className="flex flex-col md:flex-row md:items-start md:justify-between gap-3 border-b border-zinc-200 dark:border-zinc-800 pb-4">
                 <div>
-                  <p className="text-xs font-mono font-black text-zinc-400 dark:text-zinc-500">{formatRequestId(selectedRequest.id)}</p>
-                  <h2 className="text-xl font-black text-zinc-900 dark:text-zinc-100">{selectedRequest.purpose}</h2>
+                  <p className="text-xs font-mono font-bold text-zinc-400 dark:text-zinc-500">{formatRequestId(selectedRequest.id)}</p>
+                  <h2 className="text-xl font-bold text-zinc-900 dark:text-zinc-100">{selectedRequest.purpose}</h2>
                   <p className="text-xs mt-1 text-zinc-500 dark:text-zinc-400">{selectedRequest.venue} • {selectedRequest.requester}</p>
                 </div>
-                <span className={`px-2.5 py-1 text-xs font-black rounded-full border ${statusBadgeClass(selectedRequest.status)}`}>{statusLabel(selectedRequest.status)}</span>
+                <span className={`px-2.5 py-1 text-xs font-bold rounded-full border ${statusBadgeClass(selectedRequest.status)}`}>{statusLabel(selectedRequest.status)}</span>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                <div className="p-4 rounded-2xl border bg-zinc-50 dark:bg-zinc-900/70 border-zinc-200 dark:border-zinc-800"><p className="text-xs uppercase font-black text-zinc-400 dark:text-zinc-500">Schedule</p><p className="text-sm font-black mt-1 text-zinc-900 dark:text-zinc-100">{selectedRequest.date}</p><p className="text-xs text-zinc-400 dark:text-zinc-500">{selectedRequest.time}</p></div>
-                <div className="p-4 rounded-2xl border bg-zinc-50 dark:bg-zinc-900/70 border-zinc-200 dark:border-zinc-800"><p className="text-xs uppercase font-black text-zinc-400 dark:text-zinc-500">Requester</p><p className="text-sm font-black mt-1 text-zinc-900 dark:text-zinc-100">{selectedRequest.requester}</p><p className="text-xs text-zinc-400 dark:text-zinc-500">Submitted {selectedRequest.submittedDate}</p></div>
-                <div className="p-4 rounded-2xl border bg-zinc-50 dark:bg-zinc-900/70 border-zinc-200 dark:border-zinc-800"><p className="text-xs uppercase font-black text-zinc-400 dark:text-zinc-500">Approved By</p><p className="text-sm font-black mt-1 text-zinc-900 dark:text-zinc-100">{selectedRequest?.approvedByName ?? "Not yet approved"}</p></div>
+                <div className="p-4 rounded-2xl border bg-zinc-50 dark:bg-zinc-900/70 border-zinc-200 dark:border-zinc-800"><p className="text-xs uppercase font-bold text-zinc-400 dark:text-zinc-500">Schedule</p><p className="text-sm font-bold mt-1 text-zinc-900 dark:text-zinc-100">{selectedRequest.date}</p><p className="text-xs text-zinc-400 dark:text-zinc-500">{selectedRequest.time}</p></div>
+                <div className="p-4 rounded-2xl border bg-zinc-50 dark:bg-zinc-900/70 border-zinc-200 dark:border-zinc-800"><p className="text-xs uppercase font-bold text-zinc-400 dark:text-zinc-500">Requester</p><p className="text-sm font-bold mt-1 text-zinc-900 dark:text-zinc-100">{selectedRequest.requester}</p><p className="text-xs text-zinc-400 dark:text-zinc-500">Submitted {selectedRequest.submittedDate}</p></div>
+                <div className="p-4 rounded-2xl border bg-zinc-50 dark:bg-zinc-900/70 border-zinc-200 dark:border-zinc-800"><p className="text-xs uppercase font-bold text-zinc-400 dark:text-zinc-500">Approved By</p><p className="text-sm font-bold mt-1 text-zinc-900 dark:text-zinc-100">{selectedRequest?.approvedByName ?? "Not yet approved"}</p></div>
               </div>
 
               {activeTab === "queue" && (
-                <div className="rounded-2xl border border-[#0F3B8C]/30 bg-gradient-to-br from-[#0F3B8C]/10 to-[#00A859]/5 p-4">
+                <div className="rounded-2xl border border-[#0F3B8C]/30 bg-zinc-50 dark:bg-zinc-900/60 p-4">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <h3 className="text-sm font-bold flex items-center gap-2 text-zinc-900 dark:text-zinc-100"><Sparkles className="w-4 h-4 text-[#C99700]" /> Smart Decision Assistant</h3>
-                    <span title="How sure the assistant is. Advisory only — you decide." className="rounded-full bg-white/80 px-3 py-1 text-xs font-black text-[#0F3B8C] ring-1 ring-[#0F3B8C]/15 dark:bg-zinc-950/60 dark:text-blue-300">
+                    <span title="How sure the assistant is. Advisory only — you decide." className="rounded-full bg-white/80 px-3 py-1 text-xs font-bold text-[#0F3B8C] ring-1 ring-[#0F3B8C]/15 dark:bg-zinc-950/60 dark:text-blue-300">
                       {dssLoading ? "Evaluating" : selectedRequest.dssRecommendation ? `${selectedRequest.dssRecommendation.confidence}% confidence` : "Not enough data yet"}
                     </span>
                   </div>
@@ -795,19 +795,19 @@ export function ApproverDashboard() {
                       {dssError && <ErrorState message={dssError} />}
                       <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
                         <div className="rounded-xl border border-zinc-200 bg-white/80 p-3 dark:border-zinc-800 dark:bg-zinc-950/50">
-                          <p className="text-xs font-black uppercase text-zinc-500 dark:text-zinc-400">Conflict Analysis</p>
+                          <p className="text-xs font-bold uppercase text-zinc-500 dark:text-zinc-400">Conflict Analysis</p>
                           <p className={`mt-1 text-xs font-bold ${conflictLabel ? "text-red-700 dark:text-red-300" : "text-[#007a41] dark:text-[#00A859]"}`}>{conflictLabel ? "Conflict detected" : "No scheduling conflict"}</p>
-                          <p className="mt-1 text-[11px] text-zinc-500 dark:text-zinc-400">{conflictLabel ?? `${selectedRequest.venue} is clear for ${selectedRequest.time}.`}</p>
+                          <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">{conflictLabel ?? `${selectedRequest.venue} is clear for ${selectedRequest.time}.`}</p>
                         </div>
                         <div className="rounded-xl border border-zinc-200 bg-white/80 p-3 dark:border-zinc-800 dark:bg-zinc-950/50">
-                          <p className="text-xs font-black uppercase text-zinc-500 dark:text-zinc-400">Requester History</p>
+                          <p className="text-xs font-bold uppercase text-zinc-500 dark:text-zinc-400">Requester History</p>
                           <p className="mt-1 text-xs font-bold text-zinc-900 dark:text-zinc-100">{requesterHistory.length === 0 ? "First-time requester" : `${requesterHistory.length} past request${requesterHistory.length === 1 ? "" : "s"}`}</p>
-                          <p className="mt-1 text-[11px] text-zinc-500 dark:text-zinc-400">{requesterApprovalRate === null ? "Review carefully because no prior pattern is loaded." : `${requesterApproved} approved, ${requesterRejected} rejected — ${requesterApprovalRate}% approval rate.`}</p>
+                          <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">{requesterApprovalRate === null ? "Review carefully because no prior pattern is loaded." : `${requesterApproved} approved, ${requesterRejected} rejected — ${requesterApprovalRate}% approval rate.`}</p>
                         </div>
                         <div className="rounded-xl border border-zinc-200 bg-white/80 p-3 dark:border-zinc-800 dark:bg-zinc-950/50">
-                          <p className="text-xs font-black uppercase text-zinc-500 dark:text-zinc-400">Completeness Score</p>
+                          <p className="text-xs font-bold uppercase text-zinc-500 dark:text-zinc-400">Completeness Score</p>
                           <p className={`mt-1 text-xs font-bold ${missingCompleteness.length === 0 ? "text-[#007a41] dark:text-[#00A859]" : "text-[#92400E] dark:text-amber-300"}`}>{missingCompleteness.length === 0 ? "Complete" : `Missing: ${missingCompleteness.join(", ")}`}</p>
-                          <p className="mt-1 text-[11px] text-zinc-500 dark:text-zinc-400">{missingCompleteness.length === 0 ? "Purpose, attendance, signatures, and attachments are ready for decision." : "You should return this for completion instead of rejecting it."}</p>
+                          <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">{missingCompleteness.length === 0 ? "Purpose, attendance, signatures, and attachments are ready for decision." : "You should return this for completion instead of rejecting it."}</p>
                         </div>
                       </div>
                       <div className="rounded-xl border border-zinc-200 bg-white/85 p-3 dark:border-zinc-800 dark:bg-zinc-950/60">
@@ -868,7 +868,7 @@ export function ApproverDashboard() {
                 {/* Attachments */}
                 {selectedRequest.attachments && selectedRequest.attachments.length > 0 && (
                   <div className="pt-5 border-t border-zinc-200 dark:border-zinc-800">
-                    <h3 className="text-sm font-black text-zinc-900 dark:text-zinc-100 mb-3 flex items-center gap-2">
+                    <h3 className="text-sm font-bold text-zinc-900 dark:text-zinc-100 mb-3 flex items-center gap-2">
                       <Paperclip className="w-4 h-4" />
                       Attached Documents ({selectedRequest.attachments.length})
                     </h3>
@@ -907,7 +907,7 @@ export function ApproverDashboard() {
                 {/* Signatures */}
                 {selectedRequest.signatures && selectedRequest.signatures.length > 0 && (
                   <div className="pt-5 border-t border-zinc-200 dark:border-zinc-800">
-                    <h3 className="text-sm font-black text-zinc-900 dark:text-zinc-100 mb-3 flex items-center gap-2">
+                    <h3 className="text-sm font-bold text-zinc-900 dark:text-zinc-100 mb-3 flex items-center gap-2">
                       <Shield className="w-4 h-4" />
                       Required Signatures ({selectedRequest.signatures.filter(s => s.status === "signed").length}/{selectedRequest.signatures.length})
                     </h3>
@@ -973,7 +973,7 @@ export function ApproverDashboard() {
 
                 {new Date(selectedRequest.endDateTime).getTime() <= Date.now() && (
                   <details className="pt-5 border-t border-zinc-200 dark:border-zinc-800">
-                    <summary className="cursor-pointer text-sm font-black text-zinc-900 dark:text-zinc-100">Post-Event Report</summary>
+                    <summary className="cursor-pointer text-sm font-bold text-zinc-900 dark:text-zinc-100">Post-Event Report</summary>
                     {selectedRequest.eventReport ? (
                       <div className="mt-3 rounded-2xl border border-zinc-200 bg-zinc-50 p-4 dark:border-zinc-800 dark:bg-zinc-900/70">
                         <p className="whitespace-pre-wrap text-sm leading-relaxed text-zinc-700 dark:text-zinc-300">{selectedRequest.eventReport.report}</p>

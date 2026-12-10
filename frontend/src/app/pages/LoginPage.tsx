@@ -26,7 +26,9 @@ export function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [theme, setTheme] = useState<"light" | "dark">(() => {
     if (typeof window === "undefined") return "dark";
-    return (localStorage.getItem("theme") as "light" | "dark" | null) ?? "dark";
+    const saved = localStorage.getItem("theme");
+    if (saved === "light" || saved === "dark") return saved;
+    return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
   });
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -112,12 +114,12 @@ export function LoginPage() {
       >
         {theme === "dark" ? <Sun className="w-4 h-4 text-amber-300" /> : <Moon className="w-4 h-4" />}
       </button>
-      <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950/60 shadow-2xl max-w-4xl w-full overflow-hidden grid grid-cols-1 md:grid-cols-12 min-h-[500px]">
-        <div className="md:col-span-5 bg-gradient-to-b from-[#0F3B8C] to-[#0d1e3d] p-8 flex flex-col justify-between relative border-r border-zinc-900 text-center overflow-hidden">
-          <div className="absolute top-0 left-0 w-64 h-64 bg-emerald-500/5 rounded-full blur-3xl pointer-events-none" />
+      <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950/60 max-w-4xl w-full overflow-hidden grid grid-cols-1 md:grid-cols-12 min-h-[500px]">
+        <div className="md:col-span-5 bg-[#0F3B8C] p-8 flex flex-col justify-between relative border-r border-zinc-900 text-center overflow-hidden">
+          <div className="hidden" />
           <div className="flex items-center justify-center gap-2">
             <img src="/logo.png" alt="San Pedro Cathedral Logo" className="w-5 h-5 object-contain" />
-            <span className="text-xs font-black uppercase tracking-widest text-white dark:text-white">San Pedro Cathedral</span>
+            <span className="text-xs font-bold uppercase tracking-widest text-white dark:text-white">San Pedro Cathedral</span>
           </div>
 
           <div className="w-full max-w-[210px] mx-auto aspect-square bg-white rounded-full p-4 relative flex flex-col justify-center items-center shadow-2xl border-4 border-amber-400">

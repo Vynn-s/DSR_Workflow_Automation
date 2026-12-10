@@ -756,7 +756,7 @@ export function AdminDashboard() {
       ? `${upcomingEvents.length} event${upcomingEvents.length === 1 ? "" : "s"} are scheduled today or tomorrow. You should confirm venue readiness.`
       : auditStats && auditStats.rejectionRate > 30
         ? "Rejection rate is high. You should review submission guidance for requesters."
-        : "No urgent DSS action is visible right now. You should keep monitoring pending requests.";
+        : "Nothing urgent right now. Keep an eye on new requests.";
   const adminUrgency = pendingOver48Hours.length > 0 || (auditStats?.rejectionRate ?? 0) > 30 ? "High attention" : upcomingEvents.length > 0 ? "Today" : "Stable";
   const adminUrgencyClass = adminUrgency === "High attention"
     ? "bg-red-50 text-red-700 border-red-200 dark:bg-red-500/10 dark:text-red-300 dark:border-red-500/20"
@@ -1186,10 +1186,10 @@ export function AdminDashboard() {
       )}
 
       <div className="mb-10 space-y-6">
-        <section aria-labelledby="needs-attention-title" className="rounded-3xl border border-zinc-200 bg-white p-5 shadow-sm dark:border-zinc-800 dark:bg-zinc-950/60">
+        <section aria-labelledby="needs-attention-title" className="rounded-2xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-950/60">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 id="needs-attention-title" className="text-lg font-black text-zinc-900 dark:text-zinc-100">Needs your attention</h2>
-            <span className={`rounded-full border px-3 py-1 text-xs font-black ${adminUrgencyClass}`}>{adminUrgency}</span>
+            <h2 id="needs-attention-title" className="text-lg font-bold text-zinc-900 dark:text-zinc-100">Needs your attention</h2>
+            <span className={`rounded-full border px-3 py-1 text-xs font-bold ${adminUrgencyClass}`}>{adminUrgency}</span>
           </div>
 
           <div className="mt-4 grid grid-cols-3 gap-2 sm:gap-3">
@@ -1200,7 +1200,7 @@ export function AdminDashboard() {
             ].map(([label, value, tone]) => (
               <div key={String(label)} className={`rounded-2xl p-3 ${String(tone)}`}>
                 <p className="text-xs font-bold">{String(label)}</p>
-                {analyticsLoading ? <SkeletonBlock className="mt-2 h-7 w-10" /> : <p className="mt-1 text-2xl font-black text-zinc-900 dark:text-zinc-100">{String(value)}</p>}
+                {analyticsLoading ? <SkeletonBlock className="mt-2 h-7 w-10" /> : <p className="mt-1 text-2xl font-bold text-zinc-900 dark:text-zinc-100">{String(value)}</p>}
               </div>
             ))}
           </div>
@@ -1208,10 +1208,10 @@ export function AdminDashboard() {
           <div className="mt-5">
             <div className="mb-3 flex items-center justify-between gap-3">
               <div>
-                <h3 className="text-sm font-black text-zinc-900 dark:text-zinc-100">Waiting for review</h3>
+                <h3 className="text-sm font-bold text-zinc-900 dark:text-zinc-100">Waiting for review</h3>
                 <p className="text-xs text-zinc-500 dark:text-zinc-400">Open one to approve, return, or reject it.</p>
               </div>
-              <span className="rounded-full bg-[#B45309]/10 px-3 py-1 text-xs font-black text-[#92400E] dark:text-amber-300">{pendingQueuePreview.length} pending</span>
+              <span className="rounded-full bg-[#B45309]/10 px-3 py-1 text-xs font-bold text-[#92400E] dark:text-amber-300">{pendingQueuePreview.length} pending</span>
             </div>
             {analyticsLoading && approvalQueue.length === 0 ? (
               <SkeletonRows rows={2} />
@@ -1225,11 +1225,11 @@ export function AdminDashboard() {
                     <div key={request.id} className="rounded-xl border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-950/60">
                       <div className="flex items-start justify-between gap-3">
                         <div className="min-w-0">
-                          <p className="truncate text-sm font-black text-zinc-900 dark:text-zinc-100">{request.purpose || request.eventName}</p>
+                          <p className="truncate text-sm font-bold text-zinc-900 dark:text-zinc-100">{request.purpose || request.eventName}</p>
                           <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">{request.venue.name} • {request.ministry.name} • {new Date(request.startDateTime).toLocaleDateString("en-US", { month: "short", day: "numeric" })}</p>
                           <p className="mt-1 text-xs font-bold text-zinc-500 dark:text-zinc-400">{statusLabel(request.status)} • Waiting {ageHours >= 48 ? `${Math.floor(ageHours / 24)}d` : `${ageHours}h`} • {request.attendees} attendees</p>
                         </div>
-                        <button type="button" onClick={() => navigate(`/approver?requestId=${request.id}&from=admin`)} className="shrink-0 rounded-lg bg-brand px-3 py-2 text-xs font-black text-white hover:bg-[#0d3380] hover:text-white dark:hover:bg-[#1a4fab] dark:hover:text-white">Review</button>
+                        <button type="button" onClick={() => navigate(`/approver?requestId=${request.id}&from=admin`)} className="shrink-0 rounded-lg bg-brand px-3 py-2 text-xs font-bold text-white hover:bg-[#0d3380] hover:text-white dark:hover:bg-[#1a4fab] dark:hover:text-white">Review</button>
                       </div>
                     </div>
                   );
@@ -1250,7 +1250,7 @@ export function AdminDashboard() {
                 return (
                   <div key={String(label)} className="rounded-xl border border-zinc-200 bg-zinc-50/70 p-2.5 dark:border-zinc-800 dark:bg-zinc-900/40">
                     <p className="flex items-center gap-1.5 text-xs font-bold text-zinc-500 dark:text-zinc-400"><SignalIcon className={`h-3.5 w-3.5 ${String(tone)}`} />{String(label)}</p>
-                    {analyticsLoading ? <SkeletonBlock className="mt-1.5 h-5 w-12" /> : <p className="mt-0.5 text-sm font-black text-zinc-900 dark:text-zinc-100">{String(value)}</p>}
+                    {analyticsLoading ? <SkeletonBlock className="mt-1.5 h-5 w-12" /> : <p className="mt-0.5 text-sm font-bold text-zinc-900 dark:text-zinc-100">{String(value)}</p>}
                   </div>
                 );
               })}
@@ -1264,11 +1264,11 @@ export function AdminDashboard() {
         </section>
 
         <Collapsible open={analyticsOpen} onOpenChange={setAnalyticsOpen}>
-          <CollapsibleTrigger className="flex w-full items-center justify-between gap-3 rounded-3xl border border-zinc-200 bg-white px-5 py-4 text-left hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-950/60 dark:hover:bg-zinc-900/60">
+          <CollapsibleTrigger className="flex w-full items-center justify-between gap-3 rounded-2xl border border-zinc-200 bg-white px-5 py-4 text-left hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-950/60 dark:hover:bg-zinc-900/60">
             <span className="flex items-center gap-3">
               <BarChart3 className="h-5 w-5 text-[#00A859]" />
               <span>
-                <span className="block text-sm font-black text-zinc-900 dark:text-zinc-100">Analytics</span>
+                <span className="block text-sm font-bold text-zinc-900 dark:text-zinc-100">Analytics</span>
                 <span className="block text-xs text-zinc-500 dark:text-zinc-400">{requestsThisMonth} requests this month • {venues.length} venues • {adminUsers.length} users</span>
               </span>
             </span>
@@ -1278,41 +1278,41 @@ export function AdminDashboard() {
             </span>
           </CollapsibleTrigger>
           <CollapsibleContent className="mt-6">
-        <div className="rounded-3xl border border-zinc-200 dark:border-zinc-900 bg-white dark:bg-zinc-950/60 p-5">
+        <div className="rounded-2xl border border-zinc-200 dark:border-zinc-900 bg-white dark:bg-zinc-950/60 p-5">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-5">
             <div className="flex items-center gap-3">
               <BarChart3 className="w-5 h-5 text-[#00A859]" />
               <div>
-                <h2 className="text-sm font-black text-zinc-900 dark:text-zinc-100">Admin Statistics</h2>
-                <p className="text-[11px] text-zinc-500 dark:text-zinc-400">Approval workload, request trends, and venue demand for the portal.</p>
+                <h2 className="text-sm font-bold text-zinc-900 dark:text-zinc-100">Admin Statistics</h2>
+                <p className="text-xs text-zinc-500 dark:text-zinc-400">Approval workload, request trends, and venue demand for the portal.</p>
               </div>
             </div>
-            <span className="text-xs font-black uppercase px-2 py-1 rounded-full bg-[#0F3B8C]/10 text-[#0F3B8C] dark:text-blue-300">Live DSR Analytics</span>
+            <span className="text-xs font-bold uppercase px-2 py-1 rounded-full bg-[#0F3B8C]/10 text-[#0F3B8C] dark:text-blue-300">Live DSR Analytics</span>
           </div>
 
           <div className="space-y-6">
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
               <div className="rounded-2xl border border-zinc-200 dark:border-zinc-900 bg-white dark:bg-zinc-950/60 px-5 py-4">
-                <p className="text-xs font-black uppercase tracking-wider text-zinc-400 dark:text-zinc-500">Venues</p>
-                <p className="mt-2 text-3xl font-black text-[#00A859]">{venues.length}</p>
+                <p className="text-xs font-bold uppercase tracking-wider text-zinc-400 dark:text-zinc-500">Venues</p>
+                <p className="mt-2 text-3xl font-bold text-[#00A859]">{venues.length}</p>
               </div>
               <div className="rounded-2xl border border-zinc-200 dark:border-zinc-900 bg-white dark:bg-zinc-950/60 px-5 py-4">
-                <p className="text-xs font-black uppercase tracking-wider text-zinc-400 dark:text-zinc-500">Active</p>
-                <p className="mt-2 text-3xl font-black text-[#92400E] dark:text-amber-300">{venueStatusCounts.ACTIVE}</p>
+                <p className="text-xs font-bold uppercase tracking-wider text-zinc-400 dark:text-zinc-500">Active</p>
+                <p className="mt-2 text-3xl font-bold text-[#92400E] dark:text-amber-300">{venueStatusCounts.ACTIVE}</p>
               </div>
               <div className="rounded-2xl border border-zinc-200 dark:border-zinc-900 bg-white dark:bg-zinc-950/60 px-5 py-4">
-                <p className="text-xs font-black uppercase tracking-wider text-zinc-400 dark:text-zinc-500">Users</p>
-                <p className="mt-2 text-3xl font-black text-[#0F3B8C] dark:text-blue-300">{adminUsers.length}</p>
+                <p className="text-xs font-bold uppercase tracking-wider text-zinc-400 dark:text-zinc-500">Users</p>
+                <p className="mt-2 text-3xl font-bold text-[#0F3B8C] dark:text-blue-300">{adminUsers.length}</p>
               </div>
               <div className="rounded-2xl border border-zinc-200 dark:border-zinc-900 bg-white dark:bg-zinc-950/60 px-5 py-4">
-                <p className="text-xs font-black uppercase tracking-wider text-zinc-400 dark:text-zinc-500">Admins</p>
-                <p className="mt-2 text-3xl font-black text-red-500">{userRoleCounts.ADMIN}</p>
+                <p className="text-xs font-bold uppercase tracking-wider text-zinc-400 dark:text-zinc-500">Admins</p>
+                <p className="mt-2 text-3xl font-bold text-red-500">{userRoleCounts.ADMIN}</p>
               </div>
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
               <div className="p-4 rounded-2xl border bg-white dark:bg-zinc-950/60 border-zinc-200 dark:border-zinc-800">
-                <p className="text-xs font-black uppercase text-zinc-400 dark:text-zinc-500 mb-4">Venue Health</p>
+                <p className="text-xs font-bold uppercase text-zinc-400 dark:text-zinc-500 mb-4">Venue Health</p>
                 {[
                   ["Active", venueStatusCounts.ACTIVE],
                   ["Inactive", venueStatusCounts.INACTIVE],
@@ -1327,7 +1327,7 @@ export function AdminDashboard() {
               </div>
 
               <div className="p-4 rounded-2xl border bg-white dark:bg-zinc-950/60 border-zinc-200 dark:border-zinc-800">
-                <p className="text-xs font-black uppercase text-zinc-400 dark:text-zinc-500 mb-4">Ministry Demand</p>
+                <p className="text-xs font-bold uppercase text-zinc-400 dark:text-zinc-500 mb-4">Ministry Demand</p>
                 <div className="space-y-3">
                   {auditStats?.requestsByMinistry?.slice(0, 5).map((ministry) => (
                     <div key={ministry.ministryId} className="grid grid-cols-[1fr_auto] gap-3 items-center">
@@ -1335,30 +1335,27 @@ export function AdminDashboard() {
                         <p className="text-xs font-bold truncate text-zinc-600 dark:text-zinc-300">{ministry.ministryName}</p>
                         <div className="h-2 mt-1 rounded-full bg-zinc-100 dark:bg-zinc-800 overflow-hidden"><div className="h-full rounded-full bg-[#0F3B8C]" style={{ width: `${Math.max(6, (ministry.total / Math.max(1, requestsThisMonth)) * 100)}%` }} /></div>
                       </div>
-                      <span className="text-xs font-black text-zinc-600 dark:text-zinc-300">{ministry.total}</span>
+                      <span className="text-xs font-bold text-zinc-600 dark:text-zinc-300">{ministry.total}</span>
                     </div>
                   ))}
-                  {(!auditStats?.requestsByMinistry || auditStats.requestsByMinistry.length === 0) && venues.slice(0, 5).map((venue) => (
-                    <div key={venue.id} className="grid grid-cols-[1fr_auto] gap-3 items-center">
-                      <div><p className="text-xs font-bold truncate text-zinc-600 dark:text-zinc-300">{venue.name}</p><div className="h-2 mt-1 rounded-full bg-zinc-100 dark:bg-zinc-800 overflow-hidden"><div className="h-full rounded-full bg-[#0F3B8C]" style={{ width: "12%" }} /></div></div>
-                      <span className="text-xs font-black text-zinc-600 dark:text-zinc-300">0</span>
-                    </div>
-                  ))}
+                  {(!auditStats?.requestsByMinistry || auditStats.requestsByMinistry.length === 0) && (
+                    <p className="text-xs text-zinc-600 dark:text-zinc-400">No requests by ministry yet.</p>
+                  )}
                 </div>
               </div>
 
               <div className="p-4 rounded-2xl border bg-white dark:bg-zinc-950/60 border-zinc-200 dark:border-zinc-800">
-                <p className="text-xs font-black uppercase text-zinc-400 dark:text-zinc-500 mb-4">DSS Evidence</p>
+                <p className="text-xs font-bold uppercase text-zinc-400 dark:text-zinc-500 mb-4">DSS Evidence</p>
                 <div className="grid grid-cols-2 gap-3">
-                  <div className="p-3 rounded-xl bg-[#00A859]/10"><p className="text-xs uppercase font-black text-[#00A859]">Approval Rate</p><p className="text-xl font-black text-zinc-900 dark:text-zinc-100">{insights.efficiency.approvalRate}</p></div>
-                  <div className="p-3 rounded-xl bg-[#0F3B8C]/10"><p className="text-xs uppercase font-black text-[#0F3B8C] dark:text-blue-300">Venues</p><p className="text-xl font-black text-zinc-900 dark:text-zinc-100">{venues.length}</p></div>
-                  <div className="p-3 rounded-xl bg-[#B45309]/10"><p className="text-xs uppercase font-black text-[#92400E] dark:text-amber-300">Ministries</p><p className="text-xl font-black text-zinc-900 dark:text-zinc-100">{ministries.length}</p></div>
-                  <div className="p-3 rounded-xl bg-red-500/10"><p className="text-xs uppercase font-black text-red-500">Conflicts</p><p className="text-xl font-black text-zinc-900 dark:text-zinc-100">{auditStats?.totalConflictsDetected ?? 0}</p></div>
+                  <div className="p-3 rounded-xl bg-[#00A859]/10"><p className="text-xs uppercase font-bold text-[#00A859]">Approval Rate</p><p className="text-xl font-bold text-zinc-900 dark:text-zinc-100">{insights.efficiency.approvalRate}</p></div>
+                  <div className="p-3 rounded-xl bg-[#0F3B8C]/10"><p className="text-xs uppercase font-bold text-[#0F3B8C] dark:text-blue-300">Venues</p><p className="text-xl font-bold text-zinc-900 dark:text-zinc-100">{venues.length}</p></div>
+                  <div className="p-3 rounded-xl bg-[#B45309]/10"><p className="text-xs uppercase font-bold text-[#92400E] dark:text-amber-300">Ministries</p><p className="text-xl font-bold text-zinc-900 dark:text-zinc-100">{ministries.length}</p></div>
+                  <div className="p-3 rounded-xl bg-red-500/10"><p className="text-xs uppercase font-bold text-red-500">Conflicts</p><p className="text-xl font-bold text-zinc-900 dark:text-zinc-100">{auditStats?.totalConflictsDetected ?? 0}</p></div>
                 </div>
               </div>
             </div>
 
-            <div className="rounded-2xl border border-zinc-200 bg-gradient-to-br from-white via-white to-zinc-50 p-4 shadow-sm dark:border-zinc-800 dark:from-zinc-950/80 dark:via-zinc-950/70 dark:to-zinc-900/60">
+            <div className="rounded-2xl border border-zinc-200 bg-zinc-50 p-4 dark:border-zinc-800 dark:bg-zinc-900/60">
               <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
                 <div>
                   <div className="flex items-center gap-2">
@@ -1366,7 +1363,7 @@ export function AdminDashboard() {
                       <TrendingUp className="h-4 w-4" />
                     </span>
                     <div>
-                      <h3 className="text-sm font-black text-zinc-900 dark:text-zinc-100">Request Flow</h3>
+                      <h3 className="text-sm font-bold text-zinc-900 dark:text-zinc-100">Request Flow</h3>
                       <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">Submitted, approved, and rejected activity for the selected period.</p>
                     </div>
                   </div>
@@ -1413,16 +1410,16 @@ export function AdminDashboard() {
                 <div className="rounded-2xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-950/60">
                   <div className="grid grid-cols-3 divide-x divide-zinc-100 dark:divide-zinc-800">
                     <div className="pr-3">
-                      <p className="text-xs font-black uppercase tracking-wider text-[#0F3B8C] dark:text-blue-300">Submitted</p>
-                      <p className="mt-1 text-2xl font-black text-zinc-900 dark:text-zinc-100"><AnimatedNumber value={weeklySubmitted} /></p>
+                      <p className="text-xs font-bold uppercase tracking-wider text-[#0F3B8C] dark:text-blue-300">Submitted</p>
+                      <p className="mt-1 text-2xl font-bold text-zinc-900 dark:text-zinc-100"><AnimatedNumber value={weeklySubmitted} /></p>
                     </div>
                     <div className="px-3">
-                      <p className="text-xs font-black uppercase tracking-wider text-[#00A859]">Approved</p>
-                      <p className="mt-1 text-2xl font-black text-zinc-900 dark:text-zinc-100"><AnimatedNumber value={approvedRequestsThisPeriod} /></p>
+                      <p className="text-xs font-bold uppercase tracking-wider text-[#00A859]">Approved</p>
+                      <p className="mt-1 text-2xl font-bold text-zinc-900 dark:text-zinc-100"><AnimatedNumber value={approvedRequestsThisPeriod} /></p>
                     </div>
                     <div className="pl-3">
-                      <p className="text-xs font-black uppercase tracking-wider text-red-500">Rejected</p>
-                      <p className="mt-1 text-2xl font-black text-zinc-900 dark:text-zinc-100"><AnimatedNumber value={rejectedRequestsThisPeriod} /></p>
+                      <p className="text-xs font-bold uppercase tracking-wider text-red-500">Rejected</p>
+                      <p className="mt-1 text-2xl font-bold text-zinc-900 dark:text-zinc-100"><AnimatedNumber value={rejectedRequestsThisPeriod} /></p>
                     </div>
                   </div>
 
@@ -1448,7 +1445,7 @@ export function AdminDashboard() {
 
                 <div className="rounded-2xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-950/60">
                   <div className="mb-3 flex items-center justify-between gap-3">
-                    <p className="text-xs font-black uppercase tracking-wider text-zinc-400 dark:text-zinc-500">Trend Breakdown</p>
+                    <p className="text-xs font-bold uppercase tracking-wider text-zinc-400 dark:text-zinc-500">Trend Breakdown</p>
                     <span className="text-xs font-bold text-zinc-400 dark:text-zinc-500">{reportData.length} period{reportData.length === 1 ? "" : "s"}</span>
                   </div>
 
@@ -1469,7 +1466,7 @@ export function AdminDashboard() {
                               <div className="bg-red-500" style={{ width: `${total > 0 ? (row.rejected / total) * 100 : 0}%` }} />
                             </div>
                           </div>
-                          <div className="text-right text-xs font-black text-zinc-500 dark:text-zinc-400">
+                          <div className="text-right text-xs font-bold text-zinc-500 dark:text-zinc-400">
                             {row.approved}/{row.rejected}
                           </div>
                         </div>
@@ -1489,18 +1486,18 @@ export function AdminDashboard() {
         </Collapsible>
       </div>
 
-      <div className="mb-10 rounded-3xl border border-zinc-200 bg-white p-5 shadow-sm dark:border-zinc-800 dark:bg-zinc-950/60">
+      <div className="mb-10 rounded-2xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-950/60">
         <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-3">
             <div className="rounded-xl bg-[#0F3B8C]/10 p-2"><FileText className="h-5 w-5 text-[#0F3B8C] dark:text-blue-300" /></div>
             <div>
-              <h2 className="text-sm font-black text-zinc-900 dark:text-zinc-100">Post-Event Reports</h2>
-              <p className="text-[11px] text-zinc-500 dark:text-zinc-400">Requester-submitted observations after approved events.</p>
+              <h2 className="text-sm font-bold text-zinc-900 dark:text-zinc-100">Post-Event Reports</h2>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400">Requester-submitted observations after approved events.</p>
             </div>
           </div>
           <div className="rounded-2xl bg-[#00A859]/10 px-4 py-2 text-right">
-            <p className="text-xs font-black uppercase text-[#00A859]">This month</p>
-            <p className="text-xl font-black text-zinc-900 dark:text-zinc-100">{reportsThisMonth}</p>
+            <p className="text-xs font-bold uppercase text-[#00A859]">This month</p>
+            <p className="text-xl font-bold text-zinc-900 dark:text-zinc-100">{reportsThisMonth}</p>
           </div>
         </div>
 
@@ -1511,11 +1508,11 @@ export function AdminDashboard() {
             {eventReports.map((report) => (
               <button key={report.id} type="button" onClick={() => setSelectedEventReport(report)} className="grid w-full gap-3 border-b border-zinc-100 bg-white px-4 py-3 text-left transition-colors last:border-b-0 hover:bg-zinc-50 dark:border-zinc-900 dark:bg-zinc-950/40 dark:hover:bg-zinc-900/60 md:grid-cols-[1.1fr_0.9fr_0.8fr_1.2fr]">
                 <div>
-                  <p className="text-sm font-black text-zinc-900 dark:text-zinc-100">{report.request?.eventName ?? report.request?.purpose ?? "Event"}</p>
+                  <p className="text-sm font-bold text-zinc-900 dark:text-zinc-100">{report.request?.eventName ?? report.request?.purpose ?? "Event"}</p>
                   <p className="text-xs text-zinc-500 dark:text-zinc-400">{report.request?.venue?.name ?? "Venue"}</p>
                 </div>
-                <div><p className="text-xs font-black uppercase text-zinc-400">Requester</p><p className="text-xs font-semibold text-zinc-700 dark:text-zinc-300">{report.request?.requester?.name ?? "Requester"}</p></div>
-                <div><p className="text-xs font-black uppercase text-zinc-400">Submitted</p><p className="text-xs text-zinc-600 dark:text-zinc-300">{new Date(report.submittedAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}</p></div>
+                <div><p className="text-xs font-bold uppercase text-zinc-400">Requester</p><p className="text-xs font-semibold text-zinc-700 dark:text-zinc-300">{report.request?.requester?.name ?? "Requester"}</p></div>
+                <div><p className="text-xs font-bold uppercase text-zinc-400">Submitted</p><p className="text-xs text-zinc-600 dark:text-zinc-300">{new Date(report.submittedAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}</p></div>
                 <p className="line-clamp-2 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">{report.report.slice(0, 100)}{report.report.length > 100 ? "..." : ""}</p>
               </button>
             ))}
@@ -1524,14 +1521,14 @@ export function AdminDashboard() {
       </div>
 
       <div id="admin-users" className="mb-10 scroll-mt-20">
-        <div className="overflow-hidden rounded-3xl border border-zinc-200 bg-white shadow-sm dark:border-zinc-800 dark:bg-zinc-950/60">
+        <div className="overflow-hidden rounded-2xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-950/60">
           <div className="flex flex-col gap-4 border-b border-zinc-200 bg-white px-5 py-5 dark:border-zinc-800 dark:bg-zinc-950/70 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-center gap-3">
               <div className="rounded-xl bg-[#0F3B8C]/10 p-2">
                 <Users className="h-5 w-5 text-[#0F3B8C] dark:text-blue-300" />
               </div>
               <div>
-                <h2 className="text-lg font-black text-zinc-900 dark:text-zinc-100">Users</h2>
+                <h2 className="text-lg font-bold text-zinc-900 dark:text-zinc-100">Users</h2>
                 <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">Audit activity and account controls.</p>
               </div>
             </div>
@@ -1567,9 +1564,9 @@ export function AdminDashboard() {
               <table className="w-full min-w-[720px]">
                 <thead className="border-b border-zinc-200 bg-zinc-50/70 dark:border-zinc-800 dark:bg-zinc-900/40">
                   <tr>
-                    <th className="px-5 py-3 text-left text-xs font-black uppercase tracking-wider text-zinc-400 dark:text-zinc-500">User</th>
-                    <th className="px-5 py-3 text-left text-xs font-black uppercase tracking-wider text-zinc-400 dark:text-zinc-500">Email</th>
-                    <th className="px-5 py-3 text-left text-xs font-black uppercase tracking-wider text-zinc-400 dark:text-zinc-500">Role</th>
+                    <th className="px-5 py-3 text-left text-xs font-bold uppercase tracking-wider text-zinc-400 dark:text-zinc-500">User</th>
+                    <th className="px-5 py-3 text-left text-xs font-bold uppercase tracking-wider text-zinc-400 dark:text-zinc-500">Email</th>
+                    <th className="px-5 py-3 text-left text-xs font-bold uppercase tracking-wider text-zinc-400 dark:text-zinc-500">Role</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-zinc-100 bg-white dark:divide-zinc-900 dark:bg-zinc-950/30">
@@ -1605,8 +1602,8 @@ export function AdminDashboard() {
               <div className="rounded-2xl border border-zinc-200 bg-zinc-50/70 p-4 dark:border-zinc-800 dark:bg-zinc-900/40">
                 <div className="mb-4 flex items-center justify-between gap-3">
                   <div>
-                    <h3 className="text-sm font-black text-zinc-900 dark:text-zinc-100">Create User</h3>
-                    <p className="text-[11px] text-zinc-500 dark:text-zinc-400">Add account access, role, and optional ministry assignment.</p>
+                    <h3 className="text-sm font-bold text-zinc-900 dark:text-zinc-100">Create User</h3>
+                    <p className="text-xs text-zinc-500 dark:text-zinc-400">Add account access, role, and optional ministry assignment.</p>
                   </div>
                 </div>
                 <div className="grid gap-4 lg:grid-cols-6">
@@ -1995,7 +1992,7 @@ export function AdminDashboard() {
                 type="button"
                 onClick={confirmDeleteUser}
                 disabled={deletingUserId === deleteTargetUser.id}
-                className="inline-flex items-center gap-2 rounded-lg bg-gradient-to-r from-rose-600 to-red-600 px-5 py-2 text-sm font-semibold text-white dark:text-white shadow-lg shadow-rose-900/20 disabled:cursor-not-allowed disabled:opacity-60"
+                className="inline-flex items-center gap-2 rounded-lg bg-rose-600 hover:bg-rose-700 px-5 py-2 text-sm font-semibold text-white dark:text-white disabled:cursor-not-allowed disabled:opacity-60"
               >
                 <Trash2 className="w-4 h-4" />
                 {deletingUserId === deleteTargetUser.id ? "Deleting..." : "Delete User"}
@@ -2010,7 +2007,7 @@ export function AdminDashboard() {
           <div className="w-full max-w-2xl rounded-2xl border border-zinc-200 bg-white shadow-2xl dark:border-zinc-800 dark:bg-zinc-950">
             <div className="flex items-start justify-between gap-4 border-b border-zinc-200 px-6 py-4 dark:border-zinc-800">
               <div>
-                <h2 className="text-lg font-black text-zinc-900 dark:text-zinc-100">{selectedEventReport.request?.eventName ?? selectedEventReport.request?.purpose ?? "Post-Event Report"}</h2>
+                <h2 className="text-lg font-bold text-zinc-900 dark:text-zinc-100">{selectedEventReport.request?.eventName ?? selectedEventReport.request?.purpose ?? "Post-Event Report"}</h2>
                 <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">{selectedEventReport.request?.venue?.name ?? "Venue"} • Submitted {new Date(selectedEventReport.submittedAt).toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })}</p>
               </div>
               <button type="button" aria-label="Close" onClick={() => setSelectedEventReport(null)} className="rounded-lg p-2 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"><X className="h-4 w-4" /></button>
@@ -2023,14 +2020,14 @@ export function AdminDashboard() {
       )}
 
       <div id="admin-venues" className="scroll-mt-20">
-        <div className="overflow-hidden rounded-3xl border border-zinc-200 bg-white shadow-sm dark:border-zinc-800 dark:bg-zinc-950/60">
+        <div className="overflow-hidden rounded-2xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-950/60">
           <div className="flex flex-col gap-4 border-b border-zinc-200 bg-white px-5 py-5 dark:border-zinc-800 dark:bg-zinc-950/70 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-center gap-3">
               <div className="rounded-xl bg-[#00A859]/10 p-2">
                 <Building2 className="h-5 w-5 text-[#00A859]" />
               </div>
               <div>
-                <h2 className="text-lg font-black text-zinc-900 dark:text-zinc-100">Venue Management</h2>
+                <h2 className="text-lg font-bold text-zinc-900 dark:text-zinc-100">Venue Management</h2>
                 <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">Facilities, capacity, and availability signals used by DSS.</p>
               </div>
             </div>
@@ -2066,26 +2063,26 @@ export function AdminDashboard() {
           ) : (
             <div className="grid gap-4 p-5 md:grid-cols-2 xl:grid-cols-3">
               {venues.map((venue) => (
-                <div key={venue.id} className="rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm transition-colors duration-150 hover:border-[#00A859]/40 hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-950/60 dark:hover:bg-zinc-900/50">
+                <div key={venue.id} className="rounded-2xl border border-zinc-200 bg-white p-4 transition-colors duration-150 hover:border-[#00A859]/40 hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-950/60 dark:hover:bg-zinc-900/50">
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
-                      <p className="truncate text-base font-black text-zinc-900 dark:text-zinc-100">{venue.name}</p>
+                      <p className="truncate text-base font-bold text-zinc-900 dark:text-zinc-100">{venue.name}</p>
                       <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">{venue.description ?? "No venue description configured."}</p>
                     </div>
-                    <span className={`shrink-0 rounded-full border px-3 py-1 text-xs font-black ${statusStyles[venue.status]}`}>
+                    <span className={`shrink-0 rounded-full border px-3 py-1 text-xs font-bold ${statusStyles[venue.status]}`}>
                       {venue.status}
                     </span>
                   </div>
 
                   <div className="mt-4 grid grid-cols-2 gap-3">
                     <div className="rounded-xl bg-[#00A859]/10 p-3">
-                      <p className="text-xs font-black uppercase text-[#00A859]">Capacity</p>
-                      <p className="mt-1 text-xl font-black text-zinc-900 dark:text-zinc-100">{venue.capacity}</p>
+                      <p className="text-xs font-bold uppercase text-[#00A859]">Capacity</p>
+                      <p className="mt-1 text-xl font-bold text-zinc-900 dark:text-zinc-100">{venue.capacity}</p>
                       <p className="text-xs text-zinc-500 dark:text-zinc-400">people</p>
                     </div>
                     <div className="rounded-xl bg-[#0F3B8C]/10 p-3">
-                      <p className="text-xs font-black uppercase text-[#0F3B8C] dark:text-blue-300">DSS Status</p>
-                      <p className="mt-1 text-sm font-black text-zinc-900 dark:text-zinc-100">{venue.status === "ACTIVE" ? "Available" : venue.status === "MAINTENANCE" ? "Review" : "Blocked"}</p>
+                      <p className="text-xs font-bold uppercase text-[#0F3B8C] dark:text-blue-300">DSS Status</p>
+                      <p className="mt-1 text-sm font-bold text-zinc-900 dark:text-zinc-100">{venue.status === "ACTIVE" ? "Available" : venue.status === "MAINTENANCE" ? "Review" : "Blocked"}</p>
                       <p className="text-xs text-zinc-500 dark:text-zinc-400">for routing</p>
                     </div>
                   </div>
@@ -2423,7 +2420,7 @@ export function AdminDashboard() {
                 type="button"
                 onClick={confirmDeleteVenue}
                 disabled={deletingVenueId === deleteVenueTarget.id}
-                className="inline-flex items-center gap-2 rounded-lg bg-gradient-to-r from-rose-600 to-red-600 px-5 py-2 text-sm font-semibold text-white dark:text-white shadow-lg shadow-rose-900/20 disabled:cursor-not-allowed disabled:opacity-60"
+                className="inline-flex items-center gap-2 rounded-lg bg-rose-600 hover:bg-rose-700 px-5 py-2 text-sm font-semibold text-white dark:text-white disabled:cursor-not-allowed disabled:opacity-60"
               >
                 <Trash2 className="w-4 h-4" />
                 {deletingVenueId === deleteVenueTarget.id ? "Deleting..." : "Delete Venue"}

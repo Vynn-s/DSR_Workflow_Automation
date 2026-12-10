@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useCallback } from "react";
-import { useNavigate, useSearchParams } from "react-router";
+import { useBlocker, useNavigate, useSearchParams } from "react-router";
 import { toast } from "sonner";
 import { Send, Paperclip, Save, AlertCircle, Info, MapPin, Users, FileText, Shield, CheckCircle2, XCircle, Calendar as CalendarIcon, Clock, ChevronLeft, ChevronRight, Sparkles } from "lucide-react";
 import { PageHeader } from "../components/ui/page";
@@ -390,7 +390,11 @@ export function BookingRequestForm() {
   // `field` is the id of the input the error belongs to.
   const [fieldError, setFieldError] = useState<{ field: string; message: string } | null>(null);
   const [isDirty, setIsDirty] = useState(false);
-  const [showLeaveDialog, setShowLeaveDialog] = useState(false);
+  // Set right before an intentional navigation (saved, submitted, discarded) so the guard lets it through.
+  const leavingRef = useRef(false);
+  // Catches every way out of a dirty form: Cancel, breadcrumb, nav links, browser back.
+  const leaveBlocker = useBlocker(({ currentLocation, nextLocation }) =>
+    isDirty && !leavingRef.current && currentLocation.pathname !== nextLocation.pathname);
 
   // Calendar modal state
   const [showCalendar, setShowCalendar] = useState(false);
@@ -794,6 +798,7 @@ export function BookingRequestForm() {
         toast.success("Draft saved", {
           description: "You can continue editing it from My Request Center.",
         });
+        leavingRef.current = true;
         navigate("/requester", { state: { message: "Draft saved successfully", filter: "Draft" } });
       } catch (error) {
         const message = getApiErrorMessage(error, "Unable to save draft right now.");
@@ -919,6 +924,7 @@ export function BookingRequestForm() {
 
       toast.success(isRevision ? "Request resubmitted successfully" : "Request submitted successfully");
 
+      leavingRef.current = true;
       navigate("/requester", {
         state: {
           message: "Booking request submitted successfully!",
@@ -1168,7 +1174,7 @@ export function BookingRequestForm() {
     dssError,
   ].filter((value): value is string => Boolean(value));
   const submitDisabled = isSubmitting || isLoadingDraft || dssChecking || !canProceed;
-  const requestLeave = () => (isDirty ? setShowLeaveDialog(true) : navigate("/requester"));
+  const requestLeave = () => navigate("/requester");
 
   return (
     <div className="space-y-6">
@@ -1208,13 +1214,13 @@ export function BookingRequestForm() {
         <div>
           <div>
             <form onSubmit={(e) => handleSubmit(e, false)} className="space-y-6 text-left">
-              <div className="rounded-2xl border border-[#0F3B8C]/30 bg-gradient-to-br from-[#0F3B8C]/10 to-[#00A859]/5 p-4 shadow-sm">
+              <div className="rounded-2xl border border-[#0F3B8C]/30 bg-zinc-50 dark:bg-zinc-900/60 p-4">
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-center gap-2">
                     <Sparkles className="h-5 w-5 text-[#C99700]" />
                     <h3 className="text-sm font-bold text-zinc-900 dark:text-zinc-100">Smart Booking Assistant</h3>
                   </div>
-                  <span className={`shrink-0 rounded-full border px-3 py-1 text-xs font-black ${bookingAssistantTone}`}>
+                  <span className={`shrink-0 rounded-full border px-3 py-1 text-xs font-bold ${bookingAssistantTone}`}>
                     {bookingAssistantStatus}
                   </span>
                 </div>
@@ -1223,7 +1229,7 @@ export function BookingRequestForm() {
                 <p className="mt-2 text-xs text-zinc-500 dark:text-zinc-400">{bookingAssistantSubDetail}</p>
                 <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
                   <p className="text-xs text-zinc-500 dark:text-zinc-400">{bookingAssistantSuggestion}</p>
-                  <span className="rounded-full bg-white/80 px-3 py-1 text-xs font-black text-[#0F3B8C] ring-1 ring-[#0F3B8C]/15 dark:bg-zinc-950/60 dark:text-blue-300">
+                  <span className="rounded-full bg-white/80 px-3 py-1 text-xs font-bold text-[#0F3B8C] ring-1 ring-[#0F3B8C]/15 dark:bg-zinc-950/60 dark:text-blue-300">
                     {bookingAssistantConfidence}
                   </span>
                 </div>
@@ -1339,7 +1345,7 @@ export function BookingRequestForm() {
                         >
                           <ChevronLeft className="h-4 w-4" />
                         </button>
-                        <h4 className="text-xs font-black text-zinc-900 dark:text-zinc-100">
+                        <h4 className="text-xs font-bold text-zinc-900 dark:text-zinc-100">
                           {calendarDate.toLocaleDateString("en-US", { month: "long", year: "numeric" })}
                         </h4>
                         <button
@@ -1354,7 +1360,7 @@ export function BookingRequestForm() {
                       <div className="p-2.5">
                         <div className="mb-1.5 grid grid-cols-7 gap-0.5">
                           {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((day) => (
-                            <div key={day} className="py-1 text-center text-xs font-black uppercase text-zinc-400 dark:text-zinc-500">
+                            <div key={day} className="py-1 text-center text-xs font-bold uppercase text-zinc-400 dark:text-zinc-500">
                               {day}
                             </div>
                           ))}
@@ -1383,7 +1389,7 @@ export function BookingRequestForm() {
                                     }
                                   }}
                                   disabled={isDisabled}
-                                  className={`aspect-square rounded-md text-[11px] font-bold transition-colors duration-150 ${
+                                  className={`aspect-square rounded-md text-xs font-bold transition-colors duration-150 ${
                                     isSelected
                                       ? "bg-[#0F3B8C] text-white shadow-sm"
                                       : isDisabled
@@ -1429,7 +1435,7 @@ export function BookingRequestForm() {
                       <div aria-hidden="true" className="fixed inset-0 z-40" onClick={() => setShowStartTimePicker(false)} />
                       <div className="absolute left-0 top-full z-50 mt-2 w-full overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-2xl dark:border-zinc-800 dark:bg-zinc-950">
                         <div className="border-b border-zinc-200 px-3 py-2 dark:border-zinc-800">
-                          <p className="text-xs font-black uppercase tracking-wider text-zinc-500 dark:text-zinc-400">Start Time</p>
+                          <p className="text-xs font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">Start Time</p>
                         </div>
                         <div className="p-3">
                           <div className="grid grid-cols-3 gap-2">
@@ -1504,7 +1510,7 @@ export function BookingRequestForm() {
                       <div aria-hidden="true" className="fixed inset-0 z-40" onClick={() => setShowEndTimePicker(false)} />
                       <div className="absolute left-0 top-full z-50 mt-2 w-full overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-2xl dark:border-zinc-800 dark:bg-zinc-950">
                         <div className="border-b border-zinc-200 px-3 py-2 dark:border-zinc-800">
-                          <p className="text-xs font-black uppercase tracking-wider text-zinc-500 dark:text-zinc-400">End Time</p>
+                          <p className="text-xs font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">End Time</p>
                         </div>
                         <div className="p-3">
                           <div className="grid grid-cols-3 gap-2">
@@ -1626,14 +1632,14 @@ export function BookingRequestForm() {
                   onDrop={handleAttachmentDrop}
                   className={`group relative overflow-hidden rounded-2xl border border-dashed p-6 text-center transition-colors duration-150 ${
                     isDraggingAttachment
-                      ? "border-[#0F3B8C] bg-[#0F3B8C]/10 shadow-[0_0_0_4px_rgba(15,59,140,0.12)]"
+                      ? "border-[#0F3B8C] bg-[#0F3B8C]/10"
                       : attachment
                         ? "border-[#00A859]/40 bg-[#00A859]/10"
                         : "border-zinc-300 bg-zinc-50 hover:border-[#0F3B8C]/70 hover:bg-[#0F3B8C]/5 dark:border-zinc-800 dark:bg-[#18181b] dark:hover:border-[#1a4fab] dark:hover:bg-[#0F3B8C]/10"
                   }`}
                 >
-                  <div className="pointer-events-none absolute inset-x-6 top-0 h-px bg-gradient-to-r from-transparent via-white/50 to-transparent dark:via-white/10" />
-                  <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl border border-zinc-200 bg-white text-[#0F3B8C] shadow-sm transition-colors duration-150 group-hover:border-[#0F3B8C]/30 dark:border-zinc-800 dark:bg-zinc-950 dark:text-blue-300">
+                  <div className="hidden" />
+                  <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl border border-zinc-200 bg-white text-[#0F3B8C] transition-colors duration-150 group-hover:border-[#0F3B8C]/30 dark:border-zinc-800 dark:bg-zinc-950 dark:text-blue-300">
                     <Paperclip className="h-5 w-5" />
                   </div>
                   <div className="space-y-1">
@@ -1682,7 +1688,7 @@ export function BookingRequestForm() {
                 <div>
                   <div className="flex items-center gap-2 mb-3">
                     <Shield className="w-5 h-5 text-[#00A859]" />
-                    <h3 className="text-xs font-black uppercase tracking-widest text-zinc-500 dark:text-zinc-400">
+                    <h3 className="text-xs font-bold uppercase tracking-widest text-zinc-500 dark:text-zinc-400">
                       Required Signatures
                     </h3>
                   </div>
@@ -1908,7 +1914,7 @@ export function BookingRequestForm() {
         </aside>
       </div>
 
-      <AlertDialog open={showLeaveDialog} onOpenChange={setShowLeaveDialog}>
+      <AlertDialog open={leaveBlocker.state === "blocked"} onOpenChange={(open) => { if (!open && leaveBlocker.state === "blocked") leaveBlocker.reset(); }}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Discard your changes?</AlertDialogTitle>
@@ -1916,7 +1922,7 @@ export function BookingRequestForm() {
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Keep editing</AlertDialogCancel>
-            <AlertDialogAction className="bg-red-600 text-white hover:bg-red-700 dark:bg-red-600 dark:hover:bg-red-700" onClick={() => navigate("/requester")}>Discard</AlertDialogAction>
+            <AlertDialogAction className="bg-red-600 text-white hover:bg-red-700 dark:bg-red-600 dark:hover:bg-red-700" onClick={() => { leavingRef.current = true; leaveBlocker.proceed?.(); }}>Discard</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

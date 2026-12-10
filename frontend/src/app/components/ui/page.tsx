@@ -39,7 +39,7 @@ export function Breadcrumbs({ items }: { items: Array<{ label: string; to?: stri
 
 export function EmptyState({ icon: Icon, title, description, action }: { icon: LucideIcon; title: string; description: string; action?: ReactNode }) {
   return (
-    <div className="flex flex-col items-center justify-center rounded-3xl border border-dashed border-zinc-200 bg-white/70 p-10 text-center dark:border-zinc-800 dark:bg-zinc-950/50 animate-in fade-in duration-200 motion-reduce:animate-none">
+    <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-zinc-200 bg-white/70 p-10 text-center dark:border-zinc-800 dark:bg-zinc-950/50 animate-in fade-in duration-200 motion-reduce:animate-none">
       <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-zinc-100 dark:bg-zinc-900">
         <Icon className="h-10 w-10 text-zinc-500 dark:text-zinc-400" aria-hidden="true" />
       </div>

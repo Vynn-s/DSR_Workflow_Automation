@@ -491,6 +491,13 @@ export async function requestRevision(req: Request, res: Response, next: NextFun
 
 		await transitionFromPending(client, requestRecord.id, "REVISION_REQUESTED", requestRecord.requesterId);
 
+		// The requester's screens read the approver's remarks from ApprovalAction.
+		await client.query(
+			`INSERT INTO "ApprovalAction" (id, "requestId", "approverId", action, remarks, "createdAt")
+			 VALUES ($1, $2, $3, $4, $5, NOW())`,
+			[randomUUID(), requestRecord.id, actorUserId, "REVISION_REQUESTED", parsedBody.data.remarks],
+		);
+
 		await client.query(
 			`INSERT INTO "AuditLog" (id, "requestId", "performedById", action, details, "ipAddress", "createdAt")
 			 VALUES ($1, $2, $3, $4, $5::jsonb, $6, NOW())`,
@@ -503,6 +510,8 @@ export async function requestRevision(req: Request, res: Response, next: NextFun
 					previousStatus: requestRecord.status,
 					nextStatus: "REVISION_REQUESTED",
 					remarks: parsedBody.data.remarks,
+					ministryId: requestRecord.ministryId ?? null,
+					ministryName: requestRecord.ministryName ?? null,
 				}),
 				req.ip,
 			],

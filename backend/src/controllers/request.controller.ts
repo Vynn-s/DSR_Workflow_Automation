@@ -555,7 +555,9 @@ export async function getRequests(req: Request, res: Response, next: NextFunctio
 				vr."endDateTime",
 				vr.attendees,
 				vr."specialRequirements",
-				vr.attachments,
+				-- List view: attachment metadata only; the base64 file data comes from GET /requests/:id.
+				(SELECT COALESCE(jsonb_agg(a - 'dataUrl'), '[]'::jsonb)
+				 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(vr.attachments) = 'array' THEN vr.attachments ELSE '[]'::jsonb END) a) AS attachments,
 				vr.signatures,
 				vr.status,
 				vr."currentApproverId",

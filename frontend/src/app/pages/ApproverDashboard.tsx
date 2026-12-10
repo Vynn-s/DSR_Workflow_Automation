@@ -17,6 +17,7 @@ import {
   AlertDialogTitle,
 } from "../components/ui/alert-dialog";
 import { AnimatedNumber, EmptyState, PageHeader, SkeletonRows } from "../components/ui/page";
+import { statusBadgeClass } from "../../lib/status";
 
 interface Attachment {
   id: string;
@@ -551,18 +552,6 @@ export function ApproverDashboard() {
   };
 
   const displayRequests = activeTab === "queue" ? requests : archivedRequests;
-  const statusBadgeClass = (status: Request["status"]) => {
-    switch (status) {
-      case "Approved":
-        return "bg-[#00A859]/15 text-[#00A859] border-[#00A859]/20";
-      case "Rejected":
-        return "bg-red-500/15 text-red-500 border-red-500/20";
-      case "Under Review":
-        return "bg-[#0F3B8C]/20 text-blue-300 border-[#0F3B8C]/30";
-      default:
-        return "bg-[#C99700]/15 text-amber-700 dark:text-amber-300 border-[#C99700]/20";
-    }
-  };
   const allKnownRequests = [...requests, ...archivedRequests];
   const requesterHistory = selectedRequest
     ? allKnownRequests.filter((request) => request.requester === selectedRequest.requester && request.id !== selectedRequest.id)

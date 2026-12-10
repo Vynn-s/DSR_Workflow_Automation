@@ -18,6 +18,9 @@ const CLASSES: Record<string, string> = {
   REVISION_REQUESTED: "bg-orange-50 text-orange-800 border-orange-200 dark:bg-orange-500/10 dark:text-orange-300 dark:border-orange-500/20",
 };
 
+// "Under Review" is the UI label for either review stage.
+CLASSES.UNDER_REVIEW = CLASSES.SECRETARY_REVIEW;
+
 const key = (status: string) => status.toUpperCase().replace(/\s+/g, "_");
 
 export function statusLabel(status: string) {

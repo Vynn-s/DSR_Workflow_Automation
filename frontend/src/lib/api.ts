@@ -1,4 +1,4 @@
-import axios, { AxiosError, type InternalAxiosRequestConfig } from "axios";
+import axios, { AxiosError, type AxiosInstance, type AxiosRequestConfig, type InternalAxiosRequestConfig } from "axios";
 import { fetchAuthSession, signOut } from "aws-amplify/auth";
 
 if (import.meta.env.DEV && !import.meta.env.VITE_API_URL) {
@@ -46,7 +46,8 @@ api.interceptors.request.use(async (config: InternalAxiosRequestConfig) => {
 
     if (typeof expiresAt === "number" && expiresAt * 1000 <= Date.now()) {
       await clearSessionAndRedirect();
-      return config;
+      // Don't send a request we know will 401 and trigger a second sign-out.
+      throw new axios.Cancel("Session expired");
     }
 
     if (token) {
@@ -87,4 +88,13 @@ api.interceptors.response.use(
   },
 );
 
-export default api;
+// The response interceptor unwraps `response.data`, so callers receive the body directly.
+type UnwrappedApi = Omit<AxiosInstance, "get" | "delete" | "post" | "put" | "patch"> & {
+  get<T = any>(url: string, config?: AxiosRequestConfig): Promise<T>;
+  delete<T = any>(url: string, config?: AxiosRequestConfig): Promise<T>;
+  post<T = any>(url: string, data?: unknown, config?: AxiosRequestConfig): Promise<T>;
+  put<T = any>(url: string, data?: unknown, config?: AxiosRequestConfig): Promise<T>;
+  patch<T = any>(url: string, data?: unknown, config?: AxiosRequestConfig): Promise<T>;
+};
+
+export default api as unknown as UnwrappedApi;

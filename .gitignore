@@ -1,1 +1,12 @@
 node_modules
+
+# Secrets: never commit
+.env
+.env.*
+!.env.example
+backend/eb-config.json
+
+# Build output and OS/editor noise
+dist
+.vite
+.DS_Store

@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { toast } from "sonner";
-import { Users, Building2, Brain, BarChart3, TrendingUp, AlertTriangle, CheckCircle2, Clock, Edit2, Plus, X, KeyRound, Save, Trash2, FileText } from "lucide-react";
+import { Users, Building2, Brain, BarChart3, TrendingUp, AlertTriangle, CheckCircle2, Clock, Edit2, Plus, X, KeyRound, Save, Trash2, FileText, ChevronDown } from "lucide-react";
 import api from "../../lib/api";
 import { fetchVenues, type LiveVenue } from "../../lib/venues";
 import { useAuth } from "../../context/AuthContext";
-import { AnimatedNumber, PageHeader, SkeletonRows } from "../components/ui/page";
+import { AnimatedNumber, EmptyState, ErrorState, PageHeader, SkeletonBlock, SkeletonRows } from "../components/ui/page";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../components/ui/collapsible";
+import { statusLabel } from "../../lib/status";
 
 type ReportView = "weekly" | "monthly" | "yearly";
 
@@ -543,6 +545,7 @@ export function AdminDashboard() {
   const [creatingUser, setCreatingUser] = useState(false);
   const [createdCredentials, setCreatedCredentials] = useState<{ email: string; password: string } | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
+  const [analyticsOpen, setAnalyticsOpen] = useState(false);
   const [userCreateMessage, setUserCreateMessage] = useState<string | null>(null);
   const [userCreateMessageType, setUserCreateMessageType] = useState<"success" | "error" | null>(null);
   const [savingUserRoleId, setSavingUserRoleId] = useState<string | null>(null);
@@ -1161,102 +1164,120 @@ export function AdminDashboard() {
   return (
     <div>
       <div className="mb-6">
-        <PageHeader title="Administrator Dashboard" description="Live request analytics, users, venues, and DSS signals." />
+        <PageHeader
+          title="Admin Dashboard"
+          description="See what needs your attention, then manage users and venues."
+          actions={
+            <>
+              <Link to="/approver" className="inline-flex items-center gap-2 rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white hover:bg-[#0d3380] hover:text-white dark:hover:bg-[#1a4fab] dark:hover:text-white">
+                Review requests{analyticsLoading ? "" : ` (${pendingQueuePreview.length} pending)`}
+              </Link>
+              <a href="#admin-users" className="rounded-lg border border-zinc-300 px-3 py-2 text-sm font-semibold text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800">Users</a>
+              <a href="#admin-venues" className="rounded-lg border border-zinc-300 px-3 py-2 text-sm font-semibold text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800">Venues</a>
+            </>
+          }
+        />
       </div>
 
       {analyticsError && (
-        <div role="alert" className="mb-8 flex items-center justify-between gap-4 rounded-2xl border border-red-200 dark:border-red-500/20 bg-red-50 dark:bg-red-500/10 px-5 py-4 text-sm text-red-700 dark:text-red-400">
-          <span>{analyticsError}</span>
-          <button
-            type="button"
-            onClick={() => setReloadKey((current) => current + 1)}
-            className="shrink-0 rounded-lg border border-red-300 px-3 py-1.5 text-xs font-semibold hover:bg-red-100 dark:border-red-500/30 dark:hover:bg-red-500/20"
-          >
-            Retry
-          </button>
+        <div className="mb-8">
+          <ErrorState message={analyticsError} onRetry={() => setReloadKey((current) => current + 1)} />
         </div>
       )}
 
       <div className="mb-10 space-y-6">
-        <div className="rounded-3xl border border-[#0F3B8C]/25 bg-[radial-gradient(circle_at_top_left,rgba(15,59,140,0.16),transparent_34%),linear-gradient(135deg,rgba(255,255,255,0.96),rgba(240,253,244,0.78))] p-5 shadow-sm dark:border-[#0F3B8C]/40 dark:bg-[radial-gradient(circle_at_top_left,rgba(15,59,140,0.34),transparent_38%),linear-gradient(135deg,rgba(9,9,11,0.95),rgba(20,83,45,0.18))]">
-          <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-            <div className="max-w-2xl">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="inline-flex items-center gap-2 rounded-full bg-[#0F3B8C] px-3 py-1 text-[10px] font-black uppercase tracking-wider text-white">
-                  <Brain className="h-3.5 w-3.5" /> DSS Command Center
-                </span>
-                <span className={`rounded-full border px-3 py-1 text-[10px] font-black ${adminUrgencyClass}`}>{adminUrgency}</span>
-              </div>
-              <h2 className="mt-4 text-2xl font-black tracking-tight text-zinc-950 dark:text-zinc-50">Decision support for faster, safer approvals.</h2>
-              <p className="mt-2 text-sm leading-relaxed text-zinc-600 dark:text-zinc-300">DSS highlights workload pressure, conflict risk, and next actions so admins can route venue requests with less manual scanning.</p>
-            </div>
+        <section aria-labelledby="needs-attention-title" className="rounded-3xl border border-zinc-200 bg-white p-5 shadow-sm dark:border-zinc-800 dark:bg-zinc-950/60">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 id="needs-attention-title" className="text-lg font-black text-zinc-900 dark:text-zinc-100">Needs your attention</h2>
+            <span className={`rounded-full border px-3 py-1 text-xs font-black ${adminUrgencyClass}`}>{adminUrgency}</span>
+          </div>
 
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:min-w-[460px]">
+          <div className="mt-4 grid grid-cols-3 gap-2 sm:gap-3">
+            {[
+              ["Pending", pendingQueuePreview.length, "bg-[#0F3B8C]/10 text-[#0F3B8C] dark:text-blue-300"],
+              ["Waited over 48h", pendingOver48Hours.length, "bg-[#B45309]/10 text-[#92400E] dark:text-amber-300"],
+              ["Conflicts", auditStats?.totalConflictsDetected ?? 0, "bg-red-500/10 text-red-600 dark:text-red-400"],
+            ].map(([label, value, tone]) => (
+              <div key={String(label)} className={`rounded-2xl p-3 ${String(tone)}`}>
+                <p className="text-xs font-bold">{String(label)}</p>
+                {analyticsLoading ? <SkeletonBlock className="mt-2 h-7 w-10" /> : <p className="mt-1 text-2xl font-black text-zinc-900 dark:text-zinc-100">{String(value)}</p>}
+              </div>
+            ))}
+          </div>
+
+          <div className="mt-5">
+            <div className="mb-3 flex items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-black text-zinc-900 dark:text-zinc-100">Waiting for review</h3>
+                <p className="text-xs text-zinc-500 dark:text-zinc-400">Open one to approve, return, or reject it.</p>
+              </div>
+              <span className="rounded-full bg-[#B45309]/10 px-3 py-1 text-xs font-black text-[#92400E] dark:text-amber-300">{pendingQueuePreview.length} pending</span>
+            </div>
+            {analyticsLoading && approvalQueue.length === 0 ? (
+              <SkeletonRows rows={2} />
+            ) : pendingQueuePreview.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-zinc-200 p-4 text-xs text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">No pending approvals are waiting right now.</div>
+            ) : (
+              <div className="space-y-2.5">
+                {pendingQueuePreview.slice(0, 3).map((request) => {
+                  const ageHours = Math.max(0, Math.floor((now.getTime() - new Date(request.createdAt).getTime()) / (60 * 60 * 1000)));
+                  return (
+                    <div key={request.id} className="rounded-xl border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-950/60">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-black text-zinc-900 dark:text-zinc-100">{request.purpose || request.eventName}</p>
+                          <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">{request.venue.name} • {request.ministry.name} • {new Date(request.startDateTime).toLocaleDateString("en-US", { month: "short", day: "numeric" })}</p>
+                          <p className="mt-1 text-xs font-bold text-zinc-500 dark:text-zinc-400">{statusLabel(request.status)} • Waiting {ageHours >= 48 ? `${Math.floor(ageHours / 24)}d` : `${ageHours}h`} • {request.attendees} attendees</p>
+                        </div>
+                        <button type="button" onClick={() => navigate(`/approver?requestId=${request.id}&from=admin`)} className="shrink-0 rounded-lg bg-brand px-3 py-2 text-xs font-black text-white hover:bg-[#0d3380] hover:text-white dark:hover:bg-[#1a4fab] dark:hover:text-white">Review</button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          <div className="mt-5 border-t border-zinc-100 pt-4 dark:border-zinc-800">
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
               {[
                 ["Readiness", dssReadiness, "text-[#00A859]", CheckCircle2],
                 ["Risk", dssRiskLevel, dssRiskLevel === "Elevated" ? "text-red-500" : "text-[#92400E] dark:text-amber-300", AlertTriangle],
-                ["Pending", String(pendingQueuePreview.length), "text-[#0F3B8C] dark:text-blue-300", Clock],
                 ["Pressure", demandPressure, "text-[#C99700]", TrendingUp],
+                ["Approval rate", insights.efficiency.approvalRate, "text-[#00A859]", CheckCircle2],
               ].map(([label, value, tone, Icon]) => {
                 const SignalIcon = Icon as typeof CheckCircle2;
                 return (
-                  <div key={String(label)} className="rounded-2xl border border-white/70 bg-white/85 p-3 shadow-sm dark:border-zinc-800 dark:bg-zinc-950/70">
-                    <SignalIcon className={`h-4 w-4 ${String(tone)}`} />
-                    <p className="mt-2 text-[9px] font-black uppercase tracking-wider text-zinc-400 dark:text-zinc-500">{String(label)}</p>
-                    <p className="mt-0.5 text-lg font-black text-zinc-900 dark:text-zinc-100">{analyticsLoading ? "…" : String(value)}</p>
+                  <div key={String(label)} className="rounded-xl border border-zinc-200 bg-zinc-50/70 p-2.5 dark:border-zinc-800 dark:bg-zinc-900/40">
+                    <p className="flex items-center gap-1.5 text-xs font-bold text-zinc-500 dark:text-zinc-400"><SignalIcon className={`h-3.5 w-3.5 ${String(tone)}`} />{String(label)}</p>
+                    {analyticsLoading ? <SkeletonBlock className="mt-1.5 h-5 w-12" /> : <p className="mt-0.5 text-sm font-black text-zinc-900 dark:text-zinc-100">{String(value)}</p>}
                   </div>
                 );
               })}
             </div>
-          </div>
-
-          <div className="mt-5 grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1.05fr)_minmax(360px,0.95fr)]">
-            <div className="rounded-2xl border border-[#0F3B8C]/20 bg-white/88 p-4 dark:border-zinc-800 dark:bg-zinc-950/70">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <span className="rounded-full bg-[#0F3B8C]/10 px-3 py-1 text-xs font-bold text-[#0F3B8C] dark:text-blue-300">Priority action today</span>
-                <span className="text-[10px] font-black uppercase tracking-wider text-zinc-400 dark:text-zinc-500">Avg approval: {insights.efficiency.avgApprovalTime}</span>
-              </div>
-              <p className="mt-3 text-base font-semibold leading-relaxed text-zinc-800 dark:text-zinc-100">{adminPriorityAction}</p>
-              <div className="mt-4 grid gap-3 sm:grid-cols-3">
-                <div className="rounded-xl bg-[#00A859]/10 p-3"><p className="text-[9px] font-black uppercase text-[#00A859]">Approval rate</p><p className="mt-1 text-xl font-black text-zinc-900 dark:text-zinc-100">{analyticsLoading ? "…" : insights.efficiency.approvalRate}</p></div>
-                <div className="rounded-xl bg-red-500/10 p-3"><p className="text-[9px] font-black uppercase text-red-500">Conflicts</p><p className="mt-1 text-xl font-black text-zinc-900 dark:text-zinc-100">{analyticsLoading ? "…" : auditStats?.totalConflictsDetected ?? 0}</p></div>
-                <div className="rounded-xl bg-[#B45309]/10 p-3"><p className="text-[9px] font-black uppercase text-[#92400E] dark:text-amber-300">Over 48h</p><p className="mt-1 text-xl font-black text-zinc-900 dark:text-zinc-100">{analyticsLoading ? "…" : pendingOver48Hours.length}</p></div>
-              </div>
+            <div className="mt-3 flex flex-wrap items-start gap-x-3 gap-y-1">
+              <span className="rounded-full bg-[#0F3B8C]/10 px-3 py-1 text-xs font-bold text-[#0F3B8C] dark:text-blue-300">Priority action today</span>
+              <p className="min-w-0 flex-1 text-sm font-semibold leading-relaxed text-zinc-800 dark:text-zinc-100">{adminPriorityAction}</p>
             </div>
-
-            <div className="rounded-2xl border border-zinc-200 bg-white/90 p-4 dark:border-zinc-800 dark:bg-zinc-950/70">
-              <div className="mb-3 flex items-center justify-between gap-3">
-                <div>
-                  <h3 className="text-sm font-black text-zinc-900 dark:text-zinc-100">DSS Review Inbox</h3>
-                  <p className="text-[11px] text-zinc-500 dark:text-zinc-400">Requests needing a decision or route check.</p>
-                </div>
-                <span className="rounded-full bg-[#B45309]/10 px-3 py-1 text-[10px] font-black text-[#92400E] dark:text-amber-300">{pendingQueuePreview.length} pending</span>
-              </div>
-              {pendingQueuePreview.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-zinc-200 p-4 text-xs text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">No pending approvals are waiting right now.</div>
-              ) : (
-                <div className="space-y-2.5">
-                  {pendingQueuePreview.slice(0, 3).map((request) => {
-                    const ageHours = Math.max(0, Math.floor((now.getTime() - new Date(request.createdAt).getTime()) / (60 * 60 * 1000)));
-                    return (
-                      <div key={request.id} className="rounded-xl border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-950/60">
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="min-w-0">
-                            <p className="truncate text-sm font-black text-zinc-900 dark:text-zinc-100">{request.purpose || request.eventName}</p>
-                            <p className="mt-0.5 text-[10px] text-zinc-500 dark:text-zinc-400">{request.venue.name} • {request.ministry.name} • {new Date(request.startDateTime).toLocaleDateString("en-US", { month: "short", day: "numeric" })}</p>
-                            <p className="mt-1 text-[10px] font-bold text-zinc-400 dark:text-zinc-500">Waiting {ageHours}h • {request.attendees} attendees</p>
-                          </div>
-                          <button type="button" onClick={() => navigate(`/approver?requestId=${request.id}&from=admin`)} className="shrink-0 rounded-lg bg-[#00A859] px-3 py-2 text-[10px] font-black text-white hover:bg-[#009950] hover:text-white dark:hover:bg-[#00bf65] dark:hover:text-white">Review</button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
+            <p className="mt-2 text-xs font-bold text-zinc-500 dark:text-zinc-400">Avg approval: {insights.efficiency.avgApprovalTime}</p>
           </div>
-        </div>
+        </section>
 
+        <Collapsible open={analyticsOpen} onOpenChange={setAnalyticsOpen}>
+          <CollapsibleTrigger className="flex w-full items-center justify-between gap-3 rounded-3xl border border-zinc-200 bg-white px-5 py-4 text-left hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-950/60 dark:hover:bg-zinc-900/60">
+            <span className="flex items-center gap-3">
+              <BarChart3 className="h-5 w-5 text-[#00A859]" />
+              <span>
+                <span className="block text-sm font-black text-zinc-900 dark:text-zinc-100">Analytics</span>
+                <span className="block text-xs text-zinc-500 dark:text-zinc-400">{requestsThisMonth} requests this month • {venues.length} venues • {adminUsers.length} users</span>
+              </span>
+            </span>
+            <span className="flex items-center gap-2 text-xs font-semibold text-zinc-600 dark:text-zinc-300">
+              {analyticsOpen ? "Hide analytics" : "Show analytics"}
+              <ChevronDown className={`h-4 w-4 transition-transform ${analyticsOpen ? "rotate-180" : ""}`} />
+            </span>
+          </CollapsibleTrigger>
+          <CollapsibleContent className="mt-6">
         <div className="rounded-3xl border border-zinc-200 dark:border-zinc-900 bg-white dark:bg-zinc-950/60 p-5">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-5">
             <div className="flex items-center gap-3">
@@ -1266,32 +1287,32 @@ export function AdminDashboard() {
                 <p className="text-[11px] text-zinc-500 dark:text-zinc-400">Approval workload, request trends, and venue demand for the portal.</p>
               </div>
             </div>
-            <span className="text-[9px] font-black uppercase px-2 py-1 rounded-full bg-[#0F3B8C]/10 text-[#0F3B8C] dark:text-blue-300">Live DSR Analytics</span>
+            <span className="text-xs font-black uppercase px-2 py-1 rounded-full bg-[#0F3B8C]/10 text-[#0F3B8C] dark:text-blue-300">Live DSR Analytics</span>
           </div>
 
           <div className="space-y-6">
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
               <div className="rounded-2xl border border-zinc-200 dark:border-zinc-900 bg-white dark:bg-zinc-950/60 px-5 py-4">
-                <p className="text-[10px] font-black uppercase tracking-wider text-zinc-400 dark:text-zinc-500">Venues</p>
+                <p className="text-xs font-black uppercase tracking-wider text-zinc-400 dark:text-zinc-500">Venues</p>
                 <p className="mt-2 text-3xl font-black text-[#00A859]">{venues.length}</p>
               </div>
               <div className="rounded-2xl border border-zinc-200 dark:border-zinc-900 bg-white dark:bg-zinc-950/60 px-5 py-4">
-                <p className="text-[10px] font-black uppercase tracking-wider text-zinc-400 dark:text-zinc-500">Active</p>
+                <p className="text-xs font-black uppercase tracking-wider text-zinc-400 dark:text-zinc-500">Active</p>
                 <p className="mt-2 text-3xl font-black text-[#92400E] dark:text-amber-300">{venueStatusCounts.ACTIVE}</p>
               </div>
               <div className="rounded-2xl border border-zinc-200 dark:border-zinc-900 bg-white dark:bg-zinc-950/60 px-5 py-4">
-                <p className="text-[10px] font-black uppercase tracking-wider text-zinc-400 dark:text-zinc-500">Users</p>
+                <p className="text-xs font-black uppercase tracking-wider text-zinc-400 dark:text-zinc-500">Users</p>
                 <p className="mt-2 text-3xl font-black text-[#0F3B8C] dark:text-blue-300">{adminUsers.length}</p>
               </div>
               <div className="rounded-2xl border border-zinc-200 dark:border-zinc-900 bg-white dark:bg-zinc-950/60 px-5 py-4">
-                <p className="text-[10px] font-black uppercase tracking-wider text-zinc-400 dark:text-zinc-500">Admins</p>
+                <p className="text-xs font-black uppercase tracking-wider text-zinc-400 dark:text-zinc-500">Admins</p>
                 <p className="mt-2 text-3xl font-black text-red-500">{userRoleCounts.ADMIN}</p>
               </div>
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
               <div className="p-4 rounded-2xl border bg-white dark:bg-zinc-950/60 border-zinc-200 dark:border-zinc-800">
-                <p className="text-[10px] font-black uppercase text-zinc-400 dark:text-zinc-500 mb-4">Venue Health</p>
+                <p className="text-xs font-black uppercase text-zinc-400 dark:text-zinc-500 mb-4">Venue Health</p>
                 {[
                   ["Active", venueStatusCounts.ACTIVE],
                   ["Inactive", venueStatusCounts.INACTIVE],
@@ -1299,40 +1320,40 @@ export function AdminDashboard() {
                   ["Rejected", rejectedRequestsThisPeriod],
                 ].map(([label, value]) => (
                   <div key={String(label)} className="mb-3">
-                    <div className="flex justify-between text-[10px] font-bold mb-1 text-zinc-600 dark:text-zinc-300"><span>{label}</span><span>{value}</span></div>
+                    <div className="flex justify-between text-xs font-bold mb-1 text-zinc-600 dark:text-zinc-300"><span>{label}</span><span>{value}</span></div>
                     <div className="h-2 rounded-full bg-zinc-100 dark:bg-zinc-800 overflow-hidden"><div className="h-full rounded-full bg-[#00A859]" style={{ width: `${Math.max(8, (Number(value) / Math.max(1, venues.length + rejectedRequestsThisPeriod)) * 100)}%` }} /></div>
                   </div>
                 ))}
               </div>
 
               <div className="p-4 rounded-2xl border bg-white dark:bg-zinc-950/60 border-zinc-200 dark:border-zinc-800">
-                <p className="text-[10px] font-black uppercase text-zinc-400 dark:text-zinc-500 mb-4">Ministry Demand</p>
+                <p className="text-xs font-black uppercase text-zinc-400 dark:text-zinc-500 mb-4">Ministry Demand</p>
                 <div className="space-y-3">
                   {auditStats?.requestsByMinistry?.slice(0, 5).map((ministry) => (
                     <div key={ministry.ministryId} className="grid grid-cols-[1fr_auto] gap-3 items-center">
                       <div>
-                        <p className="text-[10px] font-bold truncate text-zinc-600 dark:text-zinc-300">{ministry.ministryName}</p>
+                        <p className="text-xs font-bold truncate text-zinc-600 dark:text-zinc-300">{ministry.ministryName}</p>
                         <div className="h-2 mt-1 rounded-full bg-zinc-100 dark:bg-zinc-800 overflow-hidden"><div className="h-full rounded-full bg-[#0F3B8C]" style={{ width: `${Math.max(6, (ministry.total / Math.max(1, requestsThisMonth)) * 100)}%` }} /></div>
                       </div>
-                      <span className="text-[10px] font-black text-zinc-600 dark:text-zinc-300">{ministry.total}</span>
+                      <span className="text-xs font-black text-zinc-600 dark:text-zinc-300">{ministry.total}</span>
                     </div>
                   ))}
                   {(!auditStats?.requestsByMinistry || auditStats.requestsByMinistry.length === 0) && venues.slice(0, 5).map((venue) => (
                     <div key={venue.id} className="grid grid-cols-[1fr_auto] gap-3 items-center">
-                      <div><p className="text-[10px] font-bold truncate text-zinc-600 dark:text-zinc-300">{venue.name}</p><div className="h-2 mt-1 rounded-full bg-zinc-100 dark:bg-zinc-800 overflow-hidden"><div className="h-full rounded-full bg-[#0F3B8C]" style={{ width: "12%" }} /></div></div>
-                      <span className="text-[10px] font-black text-zinc-600 dark:text-zinc-300">0</span>
+                      <div><p className="text-xs font-bold truncate text-zinc-600 dark:text-zinc-300">{venue.name}</p><div className="h-2 mt-1 rounded-full bg-zinc-100 dark:bg-zinc-800 overflow-hidden"><div className="h-full rounded-full bg-[#0F3B8C]" style={{ width: "12%" }} /></div></div>
+                      <span className="text-xs font-black text-zinc-600 dark:text-zinc-300">0</span>
                     </div>
                   ))}
                 </div>
               </div>
 
               <div className="p-4 rounded-2xl border bg-white dark:bg-zinc-950/60 border-zinc-200 dark:border-zinc-800">
-                <p className="text-[10px] font-black uppercase text-zinc-400 dark:text-zinc-500 mb-4">DSS Evidence</p>
+                <p className="text-xs font-black uppercase text-zinc-400 dark:text-zinc-500 mb-4">DSS Evidence</p>
                 <div className="grid grid-cols-2 gap-3">
-                  <div className="p-3 rounded-xl bg-[#00A859]/10"><p className="text-[9px] uppercase font-black text-[#00A859]">Approval Rate</p><p className="text-xl font-black text-zinc-900 dark:text-zinc-100">{insights.efficiency.approvalRate}</p></div>
-                  <div className="p-3 rounded-xl bg-[#0F3B8C]/10"><p className="text-[9px] uppercase font-black text-[#0F3B8C] dark:text-blue-300">Venues</p><p className="text-xl font-black text-zinc-900 dark:text-zinc-100">{venues.length}</p></div>
-                  <div className="p-3 rounded-xl bg-[#B45309]/10"><p className="text-[9px] uppercase font-black text-[#92400E] dark:text-amber-300">Ministries</p><p className="text-xl font-black text-zinc-900 dark:text-zinc-100">{ministries.length}</p></div>
-                  <div className="p-3 rounded-xl bg-red-500/10"><p className="text-[9px] uppercase font-black text-red-500">Conflicts</p><p className="text-xl font-black text-zinc-900 dark:text-zinc-100">{auditStats?.totalConflictsDetected ?? 0}</p></div>
+                  <div className="p-3 rounded-xl bg-[#00A859]/10"><p className="text-xs uppercase font-black text-[#00A859]">Approval Rate</p><p className="text-xl font-black text-zinc-900 dark:text-zinc-100">{insights.efficiency.approvalRate}</p></div>
+                  <div className="p-3 rounded-xl bg-[#0F3B8C]/10"><p className="text-xs uppercase font-black text-[#0F3B8C] dark:text-blue-300">Venues</p><p className="text-xl font-black text-zinc-900 dark:text-zinc-100">{venues.length}</p></div>
+                  <div className="p-3 rounded-xl bg-[#B45309]/10"><p className="text-xs uppercase font-black text-[#92400E] dark:text-amber-300">Ministries</p><p className="text-xl font-black text-zinc-900 dark:text-zinc-100">{ministries.length}</p></div>
+                  <div className="p-3 rounded-xl bg-red-500/10"><p className="text-xs uppercase font-black text-red-500">Conflicts</p><p className="text-xl font-black text-zinc-900 dark:text-zinc-100">{auditStats?.totalConflictsDetected ?? 0}</p></div>
                 </div>
               </div>
             </div>
@@ -1392,21 +1413,21 @@ export function AdminDashboard() {
                 <div className="rounded-2xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-950/60">
                   <div className="grid grid-cols-3 divide-x divide-zinc-100 dark:divide-zinc-800">
                     <div className="pr-3">
-                      <p className="text-[9px] font-black uppercase tracking-wider text-[#0F3B8C] dark:text-blue-300">Submitted</p>
+                      <p className="text-xs font-black uppercase tracking-wider text-[#0F3B8C] dark:text-blue-300">Submitted</p>
                       <p className="mt-1 text-2xl font-black text-zinc-900 dark:text-zinc-100"><AnimatedNumber value={weeklySubmitted} /></p>
                     </div>
                     <div className="px-3">
-                      <p className="text-[9px] font-black uppercase tracking-wider text-[#00A859]">Approved</p>
+                      <p className="text-xs font-black uppercase tracking-wider text-[#00A859]">Approved</p>
                       <p className="mt-1 text-2xl font-black text-zinc-900 dark:text-zinc-100"><AnimatedNumber value={approvedRequestsThisPeriod} /></p>
                     </div>
                     <div className="pl-3">
-                      <p className="text-[9px] font-black uppercase tracking-wider text-red-500">Rejected</p>
+                      <p className="text-xs font-black uppercase tracking-wider text-red-500">Rejected</p>
                       <p className="mt-1 text-2xl font-black text-zinc-900 dark:text-zinc-100"><AnimatedNumber value={rejectedRequestsThisPeriod} /></p>
                     </div>
                   </div>
 
                   <div className="mt-4">
-                    <div className="flex items-center justify-between text-[10px] font-bold text-zinc-500 dark:text-zinc-400">
+                    <div className="flex items-center justify-between text-xs font-bold text-zinc-500 dark:text-zinc-400">
                       <span>Outcome mix</span>
                       <span>{weeklySubmitted + approvedRequestsThisPeriod + rejectedRequestsThisPeriod} events</span>
                     </div>
@@ -1417,7 +1438,7 @@ export function AdminDashboard() {
                         <div className="bg-red-500" style={{ width: `${weeklySubmitted + approvedRequestsThisPeriod + rejectedRequestsThisPeriod > 0 ? (rejectedRequestsThisPeriod / (weeklySubmitted + approvedRequestsThisPeriod + rejectedRequestsThisPeriod)) * 100 : 0}%` }} />
                       </div>
                     </div>
-                    <div className="mt-3 flex flex-wrap gap-2 text-[10px] font-bold text-zinc-500 dark:text-zinc-400">
+                    <div className="mt-3 flex flex-wrap gap-2 text-xs font-bold text-zinc-500 dark:text-zinc-400">
                       <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-[#0F3B8C]" /> Submitted</span>
                       <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-[#00A859]" /> Approved</span>
                       <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-red-500" /> Rejected</span>
@@ -1427,8 +1448,8 @@ export function AdminDashboard() {
 
                 <div className="rounded-2xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-950/60">
                   <div className="mb-3 flex items-center justify-between gap-3">
-                    <p className="text-[10px] font-black uppercase tracking-wider text-zinc-400 dark:text-zinc-500">Trend Breakdown</p>
-                    <span className="text-[10px] font-bold text-zinc-400 dark:text-zinc-500">{reportData.length} period{reportData.length === 1 ? "" : "s"}</span>
+                    <p className="text-xs font-black uppercase tracking-wider text-zinc-400 dark:text-zinc-500">Trend Breakdown</p>
+                    <span className="text-xs font-bold text-zinc-400 dark:text-zinc-500">{reportData.length} period{reportData.length === 1 ? "" : "s"}</span>
                   </div>
 
                   <div className="space-y-2">
@@ -1439,7 +1460,7 @@ export function AdminDashboard() {
                         <div key={row.label} className="grid grid-cols-[minmax(92px,0.45fr)_minmax(0,1fr)_auto] items-center gap-3 text-xs">
                           <div className="min-w-0">
                             <p className="truncate font-bold text-zinc-700 dark:text-zinc-200">{row.label}</p>
-                            <p className="text-[10px] text-zinc-400 dark:text-zinc-500">{total} events</p>
+                            <p className="text-xs text-zinc-400 dark:text-zinc-500">{total} events</p>
                           </div>
                           <div className="h-2.5 overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-800">
                             <div className="flex h-full w-full">
@@ -1448,7 +1469,7 @@ export function AdminDashboard() {
                               <div className="bg-red-500" style={{ width: `${total > 0 ? (row.rejected / total) * 100 : 0}%` }} />
                             </div>
                           </div>
-                          <div className="text-right text-[10px] font-black text-zinc-500 dark:text-zinc-400">
+                          <div className="text-right text-xs font-black text-zinc-500 dark:text-zinc-400">
                             {row.approved}/{row.rejected}
                           </div>
                         </div>
@@ -1464,6 +1485,8 @@ export function AdminDashboard() {
             </div>
           </div>
         </div>
+          </CollapsibleContent>
+        </Collapsible>
       </div>
 
       <div className="mb-10 rounded-3xl border border-zinc-200 bg-white p-5 shadow-sm dark:border-zinc-800 dark:bg-zinc-950/60">
@@ -1476,7 +1499,7 @@ export function AdminDashboard() {
             </div>
           </div>
           <div className="rounded-2xl bg-[#00A859]/10 px-4 py-2 text-right">
-            <p className="text-[9px] font-black uppercase text-[#00A859]">This month</p>
+            <p className="text-xs font-black uppercase text-[#00A859]">This month</p>
             <p className="text-xl font-black text-zinc-900 dark:text-zinc-100">{reportsThisMonth}</p>
           </div>
         </div>
@@ -1489,10 +1512,10 @@ export function AdminDashboard() {
               <button key={report.id} type="button" onClick={() => setSelectedEventReport(report)} className="grid w-full gap-3 border-b border-zinc-100 bg-white px-4 py-3 text-left transition-colors last:border-b-0 hover:bg-zinc-50 dark:border-zinc-900 dark:bg-zinc-950/40 dark:hover:bg-zinc-900/60 md:grid-cols-[1.1fr_0.9fr_0.8fr_1.2fr]">
                 <div>
                   <p className="text-sm font-black text-zinc-900 dark:text-zinc-100">{report.request?.eventName ?? report.request?.purpose ?? "Event"}</p>
-                  <p className="text-[10px] text-zinc-500 dark:text-zinc-400">{report.request?.venue?.name ?? "Venue"}</p>
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400">{report.request?.venue?.name ?? "Venue"}</p>
                 </div>
-                <div><p className="text-[10px] font-black uppercase text-zinc-400">Requester</p><p className="text-xs font-semibold text-zinc-700 dark:text-zinc-300">{report.request?.requester?.name ?? "Requester"}</p></div>
-                <div><p className="text-[10px] font-black uppercase text-zinc-400">Submitted</p><p className="text-xs text-zinc-600 dark:text-zinc-300">{new Date(report.submittedAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}</p></div>
+                <div><p className="text-xs font-black uppercase text-zinc-400">Requester</p><p className="text-xs font-semibold text-zinc-700 dark:text-zinc-300">{report.request?.requester?.name ?? "Requester"}</p></div>
+                <div><p className="text-xs font-black uppercase text-zinc-400">Submitted</p><p className="text-xs text-zinc-600 dark:text-zinc-300">{new Date(report.submittedAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}</p></div>
                 <p className="line-clamp-2 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">{report.report.slice(0, 100)}{report.report.length > 100 ? "..." : ""}</p>
               </button>
             ))}
@@ -1500,7 +1523,7 @@ export function AdminDashboard() {
         )}
       </div>
 
-      <div className="mb-10">
+      <div id="admin-users" className="mb-10 scroll-mt-20">
         <div className="overflow-hidden rounded-3xl border border-zinc-200 bg-white shadow-sm dark:border-zinc-800 dark:bg-zinc-950/60">
           <div className="flex flex-col gap-4 border-b border-zinc-200 bg-white px-5 py-5 dark:border-zinc-800 dark:bg-zinc-950/70 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-center gap-3">
@@ -1523,7 +1546,7 @@ export function AdminDashboard() {
                     : "text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-800/60 dark:hover:text-zinc-200"
                 }`}
               >
-                Activity
+                Recent activity
               </button>
               <button
                 type="button"
@@ -1534,7 +1557,7 @@ export function AdminDashboard() {
                     : "text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-800/60 dark:hover:text-zinc-200"
                 }`}
               >
-                Manage Users
+                Accounts
               </button>
             </div>
           </div>
@@ -1544,9 +1567,9 @@ export function AdminDashboard() {
               <table className="w-full min-w-[720px]">
                 <thead className="border-b border-zinc-200 bg-zinc-50/70 dark:border-zinc-800 dark:bg-zinc-900/40">
                   <tr>
-                    <th className="px-5 py-3 text-left text-[10px] font-black uppercase tracking-wider text-zinc-400 dark:text-zinc-500">User</th>
-                    <th className="px-5 py-3 text-left text-[10px] font-black uppercase tracking-wider text-zinc-400 dark:text-zinc-500">Email</th>
-                    <th className="px-5 py-3 text-left text-[10px] font-black uppercase tracking-wider text-zinc-400 dark:text-zinc-500">Role</th>
+                    <th className="px-5 py-3 text-left text-xs font-black uppercase tracking-wider text-zinc-400 dark:text-zinc-500">User</th>
+                    <th className="px-5 py-3 text-left text-xs font-black uppercase tracking-wider text-zinc-400 dark:text-zinc-500">Email</th>
+                    <th className="px-5 py-3 text-left text-xs font-black uppercase tracking-wider text-zinc-400 dark:text-zinc-500">Role</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-zinc-100 bg-white dark:divide-zinc-900 dark:bg-zinc-950/30">
@@ -1555,7 +1578,7 @@ export function AdminDashboard() {
                       <tr key={user.id} className="transition-colors duration-150 hover:bg-zinc-50 dark:hover:bg-zinc-900/60">
                         <td className="px-5 py-4">
                           <p className="text-sm font-bold text-zinc-900 dark:text-zinc-100">{user.name}</p>
-                          <p className="mt-0.5 max-w-[180px] truncate text-[10px] font-semibold text-zinc-400 dark:text-zinc-500">{user.id}</p>
+                          <p className="mt-0.5 max-w-[180px] truncate text-xs font-semibold text-zinc-400 dark:text-zinc-500">{user.id}</p>
                         </td>
                         <td className="px-5 py-4 text-sm text-zinc-600 dark:text-zinc-300">{user.email}</td>
                         <td className="px-5 py-4">
@@ -1569,8 +1592,8 @@ export function AdminDashboard() {
                     ))
                   ) : (
                     <tr>
-                      <td className="px-5 py-8 text-sm text-zinc-500 dark:text-zinc-400" colSpan={3}>
-                        {adminUsersLoading ? "Loading users..." : "No users available."}
+                      <td className="px-5 py-6" colSpan={3}>
+                        {adminUsersLoading ? <SkeletonRows rows={3} /> : <EmptyState icon={Users} title="No users yet" description="Accounts you create will appear here." />}
                       </td>
                     </tr>
                   )}
@@ -1658,7 +1681,7 @@ export function AdminDashboard() {
                     type="button"
                     onClick={createAdminUser}
                     disabled={creatingUser}
-                    className="inline-flex items-center gap-2 rounded-lg bg-[#0F3B8C] px-5 py-3 text-sm font-semibold text-white hover:bg-[#0d3380] dark:hover:bg-[#1a4fab] disabled:cursor-not-allowed disabled:opacity-60"
+                    className="inline-flex items-center gap-2 rounded-lg bg-brand px-5 py-3 text-sm font-semibold text-white hover:bg-[#0d3380] dark:hover:bg-[#1a4fab] disabled:cursor-not-allowed disabled:opacity-60"
                   >
                     <KeyRound className="w-4 h-4" />
                     {creatingUser ? "Creating..." : "Create User"}
@@ -1700,29 +1723,25 @@ export function AdminDashboard() {
                 <div
                   className={`rounded-lg border px-4 py-3 text-sm ${
                     userCreateMessageType === "success"
-                      ? "border-emerald-200 bg-emerald-50 text-emerald-700"
-                      : "border-rose-200 bg-rose-50 text-rose-700"
+                      ? "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/20 dark:bg-emerald-500/10 dark:text-emerald-300"
+                      : "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-500/20 dark:bg-rose-500/10 dark:text-rose-300"
                   }`}
-                  role="status"
+                  role={userCreateMessageType === "error" ? "alert" : "status"}
                 >
                   {userCreateMessage}
                 </div>
               )}
 
-              {adminUsersError && (
-                <div className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
-                  {adminUsersError}
-                </div>
-              )}
+              {adminUsersError && <ErrorState message={adminUsersError} onRetry={() => setReloadKey((current) => current + 1)} />}
 
               {userDeleteMessage && (
                 <div
                   className={`rounded-lg border px-4 py-3 text-sm ${
                     userDeleteMessageType === "success"
-                      ? "border-emerald-200 bg-emerald-50 text-emerald-700"
-                      : "border-rose-200 bg-rose-50 text-rose-700"
+                      ? "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/20 dark:bg-emerald-500/10 dark:text-emerald-300"
+                      : "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-500/20 dark:bg-rose-500/10 dark:text-rose-300"
                   }`}
-                  role="status"
+                  role={userDeleteMessageType === "error" ? "alert" : "status"}
                 >
                   {userDeleteMessage}
                 </div>
@@ -1736,7 +1755,86 @@ export function AdminDashboard() {
                   </span>
                 </div>
 
-                <div className="overflow-x-auto rounded-2xl border border-zinc-200 dark:border-zinc-800">
+                <div className="space-y-3 md:hidden">
+                  {adminUsers.length === 0 ? (
+                    adminUsersLoading ? <SkeletonRows rows={3} /> : <EmptyState icon={Users} title="No users yet" description="Create an account above to get started." />
+                  ) : adminUsers.map((user) => (
+                    <div key={user.id} className="space-y-3 rounded-2xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-950/60">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-semibold text-zinc-900 dark:text-zinc-100">{user.name}</p>
+                          <p className="truncate text-sm text-zinc-600 dark:text-zinc-300">{user.email}</p>
+                        </div>
+                        <span className={`inline-flex shrink-0 items-center rounded-full border px-3 py-1 text-xs font-bold ${roleStyles[user.role]}`}>{formatRole(user.role)}</span>
+                      </div>
+                      <div>
+                        <label htmlFor={`m-role-${user.id}`} className="mb-1 block text-xs font-semibold text-zinc-500 dark:text-zinc-400">New role</label>
+                        <select
+                          id={`m-role-${user.id}`}
+                          value={userRoleDrafts[user.id] ?? user.role}
+                          onChange={(e) => setUserRoleDrafts((current) => ({ ...current, [user.id]: e.target.value as UserRoleOption }))}
+                          className="w-full rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-zinc-100 focus:border-[#0F3B8C] focus:outline-none focus:ring-2 focus:ring-[#0F3B8C]/30"
+                        >
+                          <option value="REQUESTER">Requester</option>
+                          <option value="PARISH_SECRETARY">Parish Secretary</option>
+                          <option value="PARISH_PRIEST">Parish Priest</option>
+                          <option value="ADMIN">Administrator</option>
+                        </select>
+                      </div>
+                      <div>
+                        <p className="mb-1 text-xs font-semibold text-zinc-500 dark:text-zinc-400">Ministry</p>
+                        {user.role === "REQUESTER" ? (
+                          <div className="flex items-center gap-2">
+                            <select
+                              aria-label={`Ministry for ${user.name}`}
+                              value={userMinistryDrafts[user.id] ?? user.ministryId ?? ""}
+                              onChange={(e) => setUserMinistryDrafts((current) => ({ ...current, [user.id]: e.target.value }))}
+                              className="w-full min-w-0 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-zinc-100 focus:border-[#0F3B8C] focus:outline-none focus:ring-2 focus:ring-[#0F3B8C]/30"
+                            >
+                              <option value="">Unassigned</option>
+                              {ministries.map((ministry) => (
+                                <option key={ministry.id} value={ministry.id}>{ministry.name}</option>
+                              ))}
+                            </select>
+                            <button
+                              type="button"
+                              onClick={() => saveUserMinistry(user.id)}
+                              disabled={savingUserMinistryId === user.id}
+                              className="inline-flex shrink-0 items-center gap-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-transparent px-3 py-2 text-xs font-semibold text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-60"
+                            >
+                              <Save className="w-3.5 h-3.5" />
+                              {savingUserMinistryId === user.id ? "Saving..." : "Save"}
+                            </button>
+                          </div>
+                        ) : (
+                          <span className="text-sm text-zinc-500 dark:text-zinc-400">Not applicable</span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => saveUserRole(user.id)}
+                          disabled={savingUserRoleId === user.id}
+                          className="inline-flex flex-1 items-center justify-center gap-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-transparent px-3 py-2 text-xs font-semibold text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-60"
+                        >
+                          <Save className="w-3.5 h-3.5" />
+                          {savingUserRoleId === user.id ? "Saving..." : "Save Role"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => startDeleteUser(user)}
+                          disabled={deletingUserId === user.id}
+                          className="inline-flex flex-1 items-center justify-center gap-2 rounded-lg border border-red-500/20 bg-red-500/15 px-3 py-2 text-xs font-semibold text-red-500 hover:bg-red-500/25 hover:text-red-600 dark:text-red-400 dark:hover:bg-red-500/30 dark:hover:text-red-300 disabled:cursor-not-allowed disabled:opacity-60"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          Delete
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="hidden overflow-x-auto md:block rounded-2xl border border-zinc-200 dark:border-zinc-800">
                   <table className="w-full min-w-[720px]">
                     <thead className="sticky top-0 z-10 bg-zinc-50 dark:bg-zinc-900/60 border-b border-zinc-200 dark:border-zinc-800">
                       <tr>
@@ -1827,8 +1925,8 @@ export function AdminDashboard() {
                         </tr>
                       )) : (
                         <tr>
-                          <td className="px-5 py-6 text-sm text-zinc-500 dark:text-zinc-400" colSpan={6}>
-                            {adminUsersLoading ? "Loading admin users..." : "No users found."}
+                          <td className="px-5 py-6" colSpan={6}>
+                            {adminUsersLoading ? <SkeletonRows rows={3} /> : <EmptyState icon={Users} title="No users yet" description="Create an account above to get started." />}
                           </td>
                         </tr>
                       )}
@@ -1866,7 +1964,7 @@ export function AdminDashboard() {
             </div>
 
             <div className="space-y-4 px-6 py-5">
-              <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+              <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:border-rose-500/20 dark:bg-rose-500/10 dark:text-rose-300">
                 This will permanently remove <span className="font-semibold">{deleteTargetUser.name}</span> ({deleteTargetUser.email}).
                 Users with request or audit history cannot be deleted.
               </div>
@@ -1875,10 +1973,10 @@ export function AdminDashboard() {
                 <div
                   className={`rounded-lg border px-4 py-3 text-sm ${
                     userDeleteMessageType === "success"
-                      ? "border-emerald-200 bg-emerald-50 text-emerald-700"
-                      : "border-rose-200 bg-rose-50 text-rose-700"
+                      ? "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/20 dark:bg-emerald-500/10 dark:text-emerald-300"
+                      : "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-500/20 dark:bg-rose-500/10 dark:text-rose-300"
                   }`}
-                  role="status"
+                  role={userDeleteMessageType === "error" ? "alert" : "status"}
                 >
                   {userDeleteMessage}
                 </div>
@@ -1924,7 +2022,7 @@ export function AdminDashboard() {
         </div>
       )}
 
-      <div>
+      <div id="admin-venues" className="scroll-mt-20">
         <div className="overflow-hidden rounded-3xl border border-zinc-200 bg-white shadow-sm dark:border-zinc-800 dark:bg-zinc-950/60">
           <div className="flex flex-col gap-4 border-b border-zinc-200 bg-white px-5 py-5 dark:border-zinc-800 dark:bg-zinc-950/70 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-center gap-3">
@@ -1940,28 +2038,30 @@ export function AdminDashboard() {
             <button
               type="button"
               onClick={startCreatingVenue}
-              className="inline-flex items-center gap-2 rounded-lg bg-[#00A859] px-4 py-2 text-sm font-semibold text-white hover:bg-[#009950] hover:text-white dark:hover:bg-[#00bf65] dark:hover:text-white"
+              className="inline-flex items-center gap-2 rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white hover:bg-[#0d3380] hover:text-white dark:hover:bg-[#1a4fab] dark:hover:text-white"
             >
               <Plus className="w-4 h-4" />
               Add Venue
             </button>
           </div>
 
-          {venuesLoading ? (
-            <div className="p-8 text-sm text-zinc-500 dark:text-zinc-400">Loading venue data...</div>
+          {venuesLoading && venues.length === 0 ? (
+            <div className="p-5"><SkeletonRows rows={3} /></div>
           ) : venuesError ? (
-            <div className="p-8 text-sm text-rose-600 dark:text-rose-400">{venuesError}</div>
+            <div className="p-5"><ErrorState message={venuesError} onRetry={() => setReloadKey((current) => current + 1)} /></div>
           ) : venues.length === 0 ? (
-            <div className="space-y-4 p-8 text-sm text-zinc-500 dark:text-zinc-400">
-              <p>No venues were returned from the live data source.</p>
-              <button
-                type="button"
-                onClick={startCreatingVenue}
-                className="inline-flex items-center gap-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-transparent px-4 py-2 text-sm font-semibold text-zinc-700 dark:text-zinc-300 hover:border-zinc-400 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:border-zinc-600 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
-              >
-                <Plus className="w-4 h-4" />
-                Add First Venue
-              </button>
+            <div className="p-5">
+              <EmptyState
+                icon={Building2}
+                title="No venues yet"
+                description="Add the parish venues people can book."
+                action={
+                  <button type="button" onClick={startCreatingVenue} className="inline-flex items-center gap-2 rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white hover:bg-[#0d3380] hover:text-white dark:hover:bg-[#1a4fab] dark:hover:text-white">
+                    <Plus className="w-4 h-4" />
+                    Add Venue
+                  </button>
+                }
+              />
             </div>
           ) : (
             <div className="grid gap-4 p-5 md:grid-cols-2 xl:grid-cols-3">
@@ -1972,26 +2072,26 @@ export function AdminDashboard() {
                       <p className="truncate text-base font-black text-zinc-900 dark:text-zinc-100">{venue.name}</p>
                       <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">{venue.description ?? "No venue description configured."}</p>
                     </div>
-                    <span className={`shrink-0 rounded-full border px-3 py-1 text-[10px] font-black ${statusStyles[venue.status]}`}>
+                    <span className={`shrink-0 rounded-full border px-3 py-1 text-xs font-black ${statusStyles[venue.status]}`}>
                       {venue.status}
                     </span>
                   </div>
 
                   <div className="mt-4 grid grid-cols-2 gap-3">
                     <div className="rounded-xl bg-[#00A859]/10 p-3">
-                      <p className="text-[9px] font-black uppercase text-[#00A859]">Capacity</p>
+                      <p className="text-xs font-black uppercase text-[#00A859]">Capacity</p>
                       <p className="mt-1 text-xl font-black text-zinc-900 dark:text-zinc-100">{venue.capacity}</p>
-                      <p className="text-[10px] text-zinc-500 dark:text-zinc-400">people</p>
+                      <p className="text-xs text-zinc-500 dark:text-zinc-400">people</p>
                     </div>
                     <div className="rounded-xl bg-[#0F3B8C]/10 p-3">
-                      <p className="text-[9px] font-black uppercase text-[#0F3B8C] dark:text-blue-300">DSS Status</p>
+                      <p className="text-xs font-black uppercase text-[#0F3B8C] dark:text-blue-300">DSS Status</p>
                       <p className="mt-1 text-sm font-black text-zinc-900 dark:text-zinc-100">{venue.status === "ACTIVE" ? "Available" : venue.status === "MAINTENANCE" ? "Review" : "Blocked"}</p>
-                      <p className="text-[10px] text-zinc-500 dark:text-zinc-400">for routing</p>
+                      <p className="text-xs text-zinc-500 dark:text-zinc-400">for routing</p>
                     </div>
                   </div>
 
                   <div className="mt-4 flex items-center justify-between gap-2 border-t border-zinc-100 pt-4 dark:border-zinc-800">
-                    <p className="max-w-[150px] truncate text-[10px] font-semibold text-zinc-400 dark:text-zinc-500">{venue.id}</p>
+                    <p className="max-w-[150px] truncate text-xs font-semibold text-zinc-400 dark:text-zinc-500">{venue.id}</p>
                     <div className="flex items-center gap-2">
                       <button
                         type="button"
@@ -2020,10 +2120,10 @@ export function AdminDashboard() {
             <div
               className={`mx-8 mb-8 rounded-lg border px-4 py-3 text-sm ${
                 venueCreateMessageType === "success"
-                  ? "border-emerald-200 bg-emerald-50 text-emerald-700"
-                  : "border-rose-200 bg-rose-50 text-rose-700"
+                  ? "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/20 dark:bg-emerald-500/10 dark:text-emerald-300"
+                  : "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-500/20 dark:bg-rose-500/10 dark:text-rose-300"
               }`}
-              role="status"
+              role={venueCreateMessageType === "error" ? "alert" : "status"}
             >
               {venueCreateMessage}
             </div>
@@ -2033,10 +2133,10 @@ export function AdminDashboard() {
             <div
               className={`mx-8 mb-8 rounded-lg border px-4 py-3 text-sm ${
                 venueDeleteMessageType === "success"
-                  ? "border-emerald-200 bg-emerald-50 text-emerald-700"
-                  : "border-rose-200 bg-rose-50 text-rose-700"
+                  ? "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/20 dark:bg-emerald-500/10 dark:text-emerald-300"
+                  : "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-500/20 dark:bg-rose-500/10 dark:text-rose-300"
               }`}
-              role="status"
+              role={venueDeleteMessageType === "error" ? "alert" : "status"}
             >
               {venueDeleteMessage}
             </div>
@@ -2123,10 +2223,10 @@ export function AdminDashboard() {
                 <div
                   className={`rounded-lg border px-4 py-3 text-sm ${
                     venueSaveMessageType === "success"
-                      ? "border-emerald-200 bg-emerald-50 text-emerald-700"
-                      : "border-rose-200 bg-rose-50 text-rose-700"
+                      ? "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/20 dark:bg-emerald-500/10 dark:text-emerald-300"
+                      : "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-500/20 dark:bg-rose-500/10 dark:text-rose-300"
                   }`}
-                  role="status"
+                  role={venueSaveMessageType === "error" ? "alert" : "status"}
                 >
                   {venueSaveMessage}
                 </div>
@@ -2145,7 +2245,7 @@ export function AdminDashboard() {
                 type="button"
                 onClick={saveVenueChanges}
                 disabled={savingVenueId === selectedVenue.id}
-                className="inline-flex items-center gap-2 rounded-lg bg-[#0F3B8C] px-5 py-2 text-sm font-semibold text-white hover:bg-[#0d3380] dark:hover:bg-[#1a4fab] disabled:cursor-not-allowed disabled:opacity-60"
+                className="inline-flex items-center gap-2 rounded-lg bg-brand px-5 py-2 text-sm font-semibold text-white hover:bg-[#0d3380] dark:hover:bg-[#1a4fab] disabled:cursor-not-allowed disabled:opacity-60"
               >
                 <CheckCircle2 className="w-4 h-4" />
                 {savingVenueId === selectedVenue.id ? "Saving..." : "Save Changes"}
@@ -2230,10 +2330,10 @@ export function AdminDashboard() {
                 <div
                   className={`rounded-lg border px-4 py-3 text-sm ${
                     venueCreateMessageType === "success"
-                      ? "border-emerald-200 bg-emerald-50 text-emerald-700"
-                      : "border-rose-200 bg-rose-50 text-rose-700"
+                      ? "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/20 dark:bg-emerald-500/10 dark:text-emerald-300"
+                      : "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-500/20 dark:bg-rose-500/10 dark:text-rose-300"
                   }`}
-                  role="status"
+                  role={venueCreateMessageType === "error" ? "alert" : "status"}
                 >
                   {venueCreateMessage}
                 </div>
@@ -2252,7 +2352,7 @@ export function AdminDashboard() {
                 type="button"
                 onClick={createVenue}
                 disabled={creatingVenue}
-                className="inline-flex items-center gap-2 rounded-lg bg-[#00A859] px-5 py-2 text-sm font-semibold text-white hover:bg-[#009950] dark:hover:bg-[#00bf65] disabled:cursor-not-allowed disabled:opacity-60"
+                className="inline-flex items-center gap-2 rounded-lg bg-brand px-5 py-2 text-sm font-semibold text-white hover:bg-[#0d3380] dark:hover:bg-[#1a4fab] disabled:cursor-not-allowed disabled:opacity-60"
               >
                 <Plus className="w-4 h-4" />
                 {creatingVenue ? "Creating..." : "Create Venue"}
@@ -2281,7 +2381,7 @@ export function AdminDashboard() {
             </div>
 
             <div className="space-y-4 px-6 py-5">
-              <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+              <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:border-rose-500/20 dark:bg-rose-500/10 dark:text-rose-300">
                 Delete <span className="font-semibold">{deleteVenueTarget.name}</span>? Venues with booking history will be blocked.
               </div>
 
@@ -2301,10 +2401,10 @@ export function AdminDashboard() {
                 <div
                   className={`rounded-lg border px-4 py-3 text-sm ${
                     venueDeleteMessageType === "success"
-                      ? "border-emerald-200 bg-emerald-50 text-emerald-700"
-                      : "border-rose-200 bg-rose-50 text-rose-700"
+                      ? "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/20 dark:bg-emerald-500/10 dark:text-emerald-300"
+                      : "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-500/20 dark:bg-rose-500/10 dark:text-rose-300"
                   }`}
-                  role="status"
+                  role={venueDeleteMessageType === "error" ? "alert" : "status"}
                 >
                   {venueDeleteMessage}
                 </div>

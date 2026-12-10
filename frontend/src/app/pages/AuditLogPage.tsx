@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Filter, Activity, TrendingUp, Eye, User, Clock, FileText, MapPin, RefreshCw } from "lucide-react";
 import api from "../../lib/api";
-import { AnimatedNumber, EmptyState, PageHeader, SkeletonRows } from "../components/ui/page";
+import { AnimatedNumber, EmptyState, ErrorState, PageHeader, SkeletonBlock, SkeletonRows } from "../components/ui/page";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../components/ui/dialog";
 
 interface AuditEntry {
@@ -108,6 +108,12 @@ function formatRole(role?: AuditRole): string {
     default:
       return "System";
   }
+}
+
+function roleBadgeClass(role: string): string {
+  if (role === "Administrator") return "bg-purple-500/10 text-purple-700 dark:text-purple-300 border-purple-500/20";
+  if (role === "Approver") return "bg-[#0F3B8C]/20 text-[#0F3B8C] dark:text-blue-300 border-[#0F3B8C]/30";
+  return "bg-zinc-100 text-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 border-zinc-200 dark:border-zinc-800";
 }
 
 function formatAction(action: string): string {
@@ -287,6 +293,7 @@ export function AuditLogPage() {
   const [totalPages, setTotalPages] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
     document.title = "Audit Log — CathedralFlow";
@@ -375,7 +382,7 @@ export function AuditLogPage() {
       window.removeEventListener("focus", refreshOnFocus);
       document.removeEventListener("visibilitychange", refreshOnFocus);
     };
-  }, [filterAction, filterDate, filterRole, page]);
+  }, [filterAction, filterDate, filterRole, page, reloadKey]);
 
   const requestsSubmitted = auditLogs.filter((entry) => entry.rawAction === "REQUEST_CREATED").length;
   const approvalsMade = auditLogs.filter((entry) => entry.rawAction === "REQUEST_APPROVED").length;
@@ -386,22 +393,26 @@ export function AuditLogPage() {
       <div className="mb-8">
         <PageHeader
           title="Audit Log & Reports"
-          description="View system activity and user actions"
+          description="Who did what, and when. Filter by role, action, or date."
           breadcrumbs={[{ label: "Dashboard", to: "/admin" }, { label: "Audit Log" }]}
         />
       </div>
+
+      <p className="mb-4 text-sm text-zinc-600 dark:text-zinc-400" aria-live="polite">
+        {loading ? "Loading entries…" : `${auditTotal.toLocaleString()} ${auditTotal === 1 ? "entry" : "entries"} match the current filters.`}
+      </p>
 
       {/* Filters */}
       <div className="bg-white dark:bg-zinc-950/60 backdrop-blur-sm border border-zinc-200 dark:border-zinc-800 rounded-3xl p-6 mb-6">
         <div className="flex items-center gap-2 mb-4">
           <Filter className="w-5 h-5 text-zinc-400 dark:text-zinc-500" />
-          <h3 className="font-black text-zinc-900 dark:text-zinc-100">Filters</h3>
+          <h2 className="text-lg font-semibold text-zinc-900 dark:text-zinc-100">Filters</h2>
         </div>
         <div className="flex flex-col gap-4 sm:flex-row sm:items-end">
           <div className="flex-1">
             <label
               htmlFor="role-filter"
-              className="block text-[10px] font-black uppercase text-zinc-400 dark:text-zinc-500 mb-2"
+              className="block text-xs font-black uppercase text-zinc-500 dark:text-zinc-400 mb-2"
             >
               Filter by Role
             </label>
@@ -409,7 +420,7 @@ export function AuditLogPage() {
               id="role-filter"
               value={filterRole}
               onChange={(e) => { setFilterRole(e.target.value as RoleFilter); setPage(1); }}
-              className="w-full bg-zinc-50 dark:bg-[#18181b] border border-zinc-200 dark:border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs text-zinc-900 dark:text-zinc-100 outline-none"
+              className="w-full bg-zinc-50 dark:bg-[#18181b] border border-zinc-200 dark:border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs text-zinc-900 dark:text-zinc-100 outline-none focus-visible:ring-2 focus-visible:ring-brand/40 focus-visible:border-brand"
             >
               <option value="All">All Roles</option>
               <option value="REQUESTER">Requester</option>
@@ -421,7 +432,7 @@ export function AuditLogPage() {
           <div className="flex-1">
             <label
               htmlFor="action-filter"
-              className="block text-[10px] font-black uppercase text-zinc-400 dark:text-zinc-500 mb-2"
+              className="block text-xs font-black uppercase text-zinc-500 dark:text-zinc-400 mb-2"
             >
               Filter by Action
             </label>
@@ -429,7 +440,7 @@ export function AuditLogPage() {
               id="action-filter"
               value={filterAction}
               onChange={(e) => { setFilterAction(e.target.value); setPage(1); }}
-              className="w-full bg-zinc-50 dark:bg-[#18181b] border border-zinc-200 dark:border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs text-zinc-900 dark:text-zinc-100 outline-none"
+              className="w-full bg-zinc-50 dark:bg-[#18181b] border border-zinc-200 dark:border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs text-zinc-900 dark:text-zinc-100 outline-none focus-visible:ring-2 focus-visible:ring-brand/40 focus-visible:border-brand"
             >
               <option value="All">All Actions</option>
               <option value="REQUEST_CREATED">Submitted Request</option>
@@ -443,7 +454,7 @@ export function AuditLogPage() {
           <div className="flex-1">
             <label
               htmlFor="date-filter"
-              className="block text-[10px] font-black uppercase text-zinc-400 dark:text-zinc-500 mb-2"
+              className="block text-xs font-black uppercase text-zinc-500 dark:text-zinc-400 mb-2"
             >
               Filter by Date
             </label>
@@ -452,7 +463,7 @@ export function AuditLogPage() {
               type="date"
               value={filterDate}
               onChange={(e) => { setFilterDate(e.target.value); setPage(1); }}
-              className="w-full bg-zinc-50 dark:bg-[#18181b] border border-zinc-200 dark:border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs text-zinc-900 dark:text-zinc-100 outline-none"
+              className="w-full bg-zinc-50 dark:bg-[#18181b] border border-zinc-200 dark:border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs text-zinc-900 dark:text-zinc-100 outline-none focus-visible:ring-2 focus-visible:ring-brand/40 focus-visible:border-brand"
             />
           </div>
 
@@ -463,7 +474,7 @@ export function AuditLogPage() {
               setFilterDate("");
               setPage(1);
             }}
-            className="px-4 py-2.5 bg-[#0F3B8C] text-white hover:bg-[#0d3380] hover:text-white dark:hover:bg-[#1a4fab] dark:hover:text-white rounded-xl text-xs font-black transition-colors duration-150"
+            className="px-4 py-2.5 border border-zinc-300 dark:border-zinc-700 text-zinc-900 dark:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-xl text-xs font-black transition-colors duration-150"
           >
             Clear Filters
           </button>
@@ -471,8 +482,8 @@ export function AuditLogPage() {
       </div>
 
       {error && (
-        <div className="mb-6 rounded-xl border border-red-200 dark:border-red-500/20 bg-red-50 dark:bg-red-500/10 px-4 py-3 text-sm text-red-700 dark:text-red-400">
-          {error}
+        <div className="mb-6">
+          <ErrorState message={error} onRetry={() => setReloadKey((k) => k + 1)} />
         </div>
       )}
 
@@ -480,7 +491,7 @@ export function AuditLogPage() {
       <div className="rounded-3xl border border-zinc-200 dark:border-zinc-800 bg-transparent overflow-hidden mb-8">
         <div className="px-6 py-5 border-b border-zinc-200 dark:border-zinc-800 flex items-center gap-2">
           <Activity className="w-5 h-5 text-zinc-400 dark:text-zinc-500" />
-          <h2 className="font-black text-zinc-900 dark:text-zinc-100 text-lg">
+          <h2 className="text-lg font-semibold text-zinc-900 dark:text-zinc-100">
             Activity Log
           </h2>
           <span className="ml-auto px-3 py-1 bg-zinc-100 text-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 text-xs font-black rounded-full">
@@ -488,26 +499,26 @@ export function AuditLogPage() {
           </span>
         </div>
 
-        <div className="overflow-x-auto">
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full min-w-[800px]">
             <thead className="sticky top-0 z-10 bg-zinc-50 dark:bg-zinc-950 border-b border-zinc-200 dark:border-zinc-800">
               <tr>
-                <th className="px-6 py-4 text-left text-[10px] font-black text-zinc-600 dark:text-zinc-400 uppercase tracking-wider">
+                <th className="px-6 py-4 text-left text-xs font-black text-zinc-600 dark:text-zinc-400 uppercase tracking-wider">
                   Timestamp
                 </th>
-                <th className="px-6 py-4 text-left text-[10px] font-black text-zinc-600 dark:text-zinc-400 uppercase tracking-wider">
+                <th className="px-6 py-4 text-left text-xs font-black text-zinc-600 dark:text-zinc-400 uppercase tracking-wider">
                   User
                 </th>
-                <th className="px-6 py-4 text-left text-[10px] font-black text-zinc-600 dark:text-zinc-400 uppercase tracking-wider">
+                <th className="px-6 py-4 text-left text-xs font-black text-zinc-600 dark:text-zinc-400 uppercase tracking-wider">
                   Role
                 </th>
-                <th className="px-6 py-4 text-left text-[10px] font-black text-zinc-600 dark:text-zinc-400 uppercase tracking-wider">
+                <th className="px-6 py-4 text-left text-xs font-black text-zinc-600 dark:text-zinc-400 uppercase tracking-wider">
                   Action
                 </th>
-                <th className="px-6 py-4 text-left text-[10px] font-black text-zinc-600 dark:text-zinc-400 uppercase tracking-wider">
+                <th className="px-6 py-4 text-left text-xs font-black text-zinc-600 dark:text-zinc-400 uppercase tracking-wider">
                   Details
                 </th>
-                <th className="px-6 py-4 text-center text-[10px] font-black text-zinc-600 dark:text-zinc-400 uppercase tracking-wider">
+                <th className="px-6 py-4 text-center text-xs font-black text-zinc-600 dark:text-zinc-400 uppercase tracking-wider">
                   Actions
                 </th>
               </tr>
@@ -523,13 +534,7 @@ export function AuditLogPage() {
                   </td>
                   <td className="px-6 py-4">
                     <span
-                      className={`inline-flex items-center px-3 py-1 text-xs font-medium rounded-full border ${
-                        entry.role === "Administrator"
-                           ? "bg-purple-500/10 text-purple-700 dark:text-purple-300 border-purple-500/20"
-                          : entry.role === "Approver"
-                           ? "bg-[#0F3B8C]/20 text-[#0F3B8C] dark:text-blue-300 border-[#0F3B8C]/30"
-                           : "bg-zinc-100 text-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 border-zinc-200 dark:border-zinc-800"
-                      }`}
+                      className={`inline-flex items-center px-3 py-1 text-xs font-medium rounded-full border ${roleBadgeClass(entry.role)}`}
                     >
                       {entry.role}
                     </span>
@@ -555,6 +560,32 @@ export function AuditLogPage() {
           </table>
         </div>
 
+        {!loading && auditLogs.length > 0 && (
+          <ul className="divide-y divide-zinc-200 dark:divide-zinc-900 md:hidden">
+            {auditLogs.map((entry) => (
+              <li key={entry.id} className="space-y-2 px-4 py-4">
+                <div className="flex items-start justify-between gap-3">
+                  <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-200">{entry.action}</p>
+                  <span
+                    className={`inline-flex shrink-0 items-center px-3 py-1 text-xs font-medium rounded-full border ${roleBadgeClass(entry.role)}`}
+                  >
+                    {entry.role}
+                  </span>
+                </div>
+                <p className="text-xs text-zinc-600 dark:text-zinc-300">{formatDateTime(entry.timestamp)} · {entry.user}</p>
+                <p className="text-sm text-zinc-500 dark:text-zinc-400 break-words">{entry.details}</p>
+                <button
+                  onClick={() => setSelectedEntry(entry)}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 -ml-3 text-xs font-bold text-[#00A859] hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-zinc-100 rounded-md transition-colors duration-150"
+                >
+                  <Eye className="w-3.5 h-3.5" />
+                  View Details
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+
         {loading && (
           <div className="p-4"><SkeletonRows rows={4} /></div>
         )}
@@ -575,33 +606,31 @@ export function AuditLogPage() {
       <div>
         <div className="flex items-center gap-2 mb-4">
           <TrendingUp className="w-5 h-5 text-zinc-500 dark:text-zinc-400" />
-          <h2 className="text-base font-bold text-zinc-900 dark:text-zinc-100">
+          <h2 className="text-lg font-semibold text-zinc-900 dark:text-zinc-100">
             Utilization Reports
           </h2>
         </div>
-        <div className="grid grid-cols-4 gap-4">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950/60 p-6">
             <p className="text-xs text-zinc-500 dark:text-zinc-400 uppercase tracking-wider mb-2">Total Actions Logged</p>
-            <p className="text-3xl font-semibold text-zinc-900 dark:text-zinc-100">
-              <AnimatedNumber value={auditTotal} />
-            </p>
+            {loading ? <SkeletonBlock className="h-9 w-20" /> : <p className="text-3xl font-semibold text-zinc-900 dark:text-zinc-100"><AnimatedNumber value={auditTotal} /></p>}
           </div>
           <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950/60 p-6">
             <p className="text-xs text-zinc-500 dark:text-zinc-400 uppercase tracking-wider mb-2">Requests Submitted</p>
-            <p className="text-3xl font-semibold text-zinc-900 dark:text-zinc-100"><AnimatedNumber value={auditStats?.totalRequestsThisMonth ?? requestsSubmitted} /></p>
+            {loading ? <SkeletonBlock className="h-9 w-20" /> : <p className="text-3xl font-semibold text-zinc-900 dark:text-zinc-100"><AnimatedNumber value={auditStats?.totalRequestsThisMonth ?? requestsSubmitted} /></p>}
           </div>
           <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950/60 p-6">
             <p className="text-xs text-zinc-500 dark:text-zinc-400 uppercase tracking-wider mb-2">Approvals Made</p>
-            <p className="text-3xl font-semibold text-zinc-900 dark:text-zinc-100"><AnimatedNumber value={auditStats?.totalApprovedRequests ?? approvalsMade} /></p>
+            {loading ? <SkeletonBlock className="h-9 w-20" /> : <p className="text-3xl font-semibold text-zinc-900 dark:text-zinc-100"><AnimatedNumber value={auditStats?.totalApprovedRequests ?? approvalsMade} /></p>}
           </div>
           <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950/60 p-6">
             <p className="text-xs text-zinc-500 dark:text-zinc-400 uppercase tracking-wider mb-2">Average Turnaround</p>
-            <p className="text-3xl font-semibold text-zinc-900 dark:text-zinc-100">{averageTurnaround}</p>
+            {loading ? <SkeletonBlock className="h-9 w-24" /> : <p className="text-3xl font-semibold text-zinc-900 dark:text-zinc-100">{averageTurnaround}</p>}
           </div>
         </div>
 
         {auditStats && (
-          <div className="grid grid-cols-2 gap-4 mt-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
             <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950/60 p-6">
               <p className="text-xs text-zinc-500 dark:text-zinc-400 uppercase tracking-wider mb-4">Requests by Ministry</p>
               <div className="space-y-4">
@@ -869,7 +898,7 @@ export function AuditLogPage() {
                         <p className="text-xs font-semibold text-zinc-600 dark:text-zinc-400 uppercase tracking-wider mb-2">Affected Users</p>
                         <div className="flex flex-wrap gap-2">
                           {selectedEntry.fullDetails.affectedUsers.map((user, index) => (
-                            <span key={index} className="px-3 py-1 bg-blue-50 text-blue-700 border border-blue-200 rounded-full text-xs">
+                            <span key={index} className="px-3 py-1 bg-blue-50 text-blue-700 border border-blue-200 dark:bg-blue-500/10 dark:text-blue-300 dark:border-blue-500/20 rounded-full text-xs">
                               {user}
                             </span>
                           ))}

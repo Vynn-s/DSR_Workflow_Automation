@@ -48,7 +48,9 @@ export async function getVenues(req: Request, res: Response, next: NextFunction)
 			[req.user.email],
 		);
 
-		if (req.user.role === "ADMIN" || req.user.role === "PARISH_PRIEST") {
+		// Approvers see every venue (secretaries have no ministry); only managers also see inactive ones.
+		if (req.user.role === "ADMIN" || req.user.role === "PARISH_PRIEST" || req.user.role === "PARISH_SECRETARY") {
+			const activeOnly = req.user.role === "PARISH_SECRETARY";
 			const venueRowsResult = await client.query(
 				`SELECT
 					v.id,
@@ -66,6 +68,7 @@ export async function getVenues(req: Request, res: Response, next: NextFunction)
 				 FROM "Venue" v
 				 LEFT JOIN "VenueMinistry" vm ON vm."venueId" = v.id
 				 LEFT JOIN "Ministry" m ON m.id = vm."ministryId"
+				 ${activeOnly ? `WHERE v.status = 'ACTIVE'` : ""}
 				 ORDER BY v.name ASC, vm.id ASC NULLS LAST`,
 			);
 

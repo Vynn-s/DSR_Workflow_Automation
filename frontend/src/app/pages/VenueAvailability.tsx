@@ -4,6 +4,7 @@ import api from "../../lib/api";
 import { useAuth } from "../../context/AuthContext";
 import { statusBadgeClass } from "../../lib/status";
 import { fetchVenues } from "../../lib/venues";
+import { formatRequestId } from "../../lib/requestId";
 import { EmptyState, PageHeader, SkeletonRows } from "../components/ui/page";
 
 interface BookedSlot {
@@ -316,12 +317,12 @@ export function VenueAvailability() {
             Select Venue
           </label>
           <div className="flex items-center gap-3">
-            <MapPin className="w-5 h-5 text-zinc-400 dark:text-zinc-500" />
+            <MapPin className="w-5 h-5 shrink-0 text-zinc-400 dark:text-zinc-500" />
             <select
               id="venue-select"
               value={selectedVenue || ""}
               onChange={(e) => setSelectedVenue(e.target.value)}
-              className="bg-zinc-50 dark:bg-[#18181b] border border-zinc-200 dark:border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs text-zinc-900 dark:text-zinc-100 outline-none focus:ring-1 focus:ring-[#0F3B8C]"
+              className="min-w-0 flex-1 sm:flex-none bg-zinc-50 dark:bg-[#18181b] border border-zinc-200 dark:border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs text-zinc-900 dark:text-zinc-100 outline-none focus:ring-1 focus:ring-[#0F3B8C]"
             >
               <option value={ALL_VENUES_VALUE}>All Venues</option>
               {venues.map((venue) => (
@@ -333,7 +334,7 @@ export function VenueAvailability() {
             <button
               onClick={() => void loadAvailability("refresh")}
               disabled={isRefreshing}
-              className="px-4 py-2.5 bg-[#0F3B8C] !text-white hover:bg-[#0d3380] hover:!text-white dark:hover:bg-[#1a4fab] dark:hover:!text-white rounded-xl transition-colors duration-150 disabled:opacity-60 disabled:cursor-not-allowed inline-flex items-center gap-2"
+              className="px-4 py-2.5 bg-[#0F3B8C] !text-white hover:bg-[#0d3380] hover:!text-white dark:hover:bg-[#1a4fab] dark:hover:!text-white rounded-xl transition-colors duration-150 disabled:opacity-60 disabled:cursor-not-allowed inline-flex shrink-0 items-center gap-2"
             >
               <RefreshCw className={`w-4 h-4 !text-white ${isRefreshing ? "animate-spin" : ""}`} />
               <span className="text-xs font-black !text-white">
@@ -397,7 +398,7 @@ export function VenueAvailability() {
                     {/* Header with Request ID and Status */}
                     <div className="flex items-center justify-between mb-5 pb-4 border-b border-zinc-200 dark:border-zinc-800">
                       <span className="text-sm font-bold text-zinc-400 dark:text-zinc-500">
-                        {slot.requestId}
+                        {formatRequestId(slot.requestId)}
                       </span>
                       <span
                         className={`inline-flex items-center gap-2 px-4 py-1.5 text-xs font-bold rounded-full border ${statusBadgeClass(slot.status)}`}

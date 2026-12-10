@@ -994,7 +994,8 @@ export function AdminDashboard() {
         temporaryPassword: newUserDraft.temporaryPassword.trim() || undefined,
       });
 
-      setAdminUsers((current) => [response.user, ...current]);
+      // The server may give an existing user a login instead of adding a row; replace, don't duplicate.
+      setAdminUsers((current) => [response.user, ...current.filter((user) => user.id !== response.user.id)]);
       setUserRoleDrafts((current) => ({ ...current, [response.user.id]: response.user.role }));
       setUserMinistryDrafts((current) => ({ ...current, [response.user.id]: response.user.ministryId ?? "" }));
       setNewUserDraft({

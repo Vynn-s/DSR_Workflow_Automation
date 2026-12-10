@@ -13,12 +13,18 @@ if (!connectionString) {
   throw new Error("Missing required environment variable: DATABASE_URL");
 }
 
+// TIMESTAMP(3) columns hold parish wall-clock time (Asia/Manila, no DST), as the seed data does. pg reads and
+// writes them in the process time zone, so pin it; otherwise a UTC host (Render) and a Manila laptop disagree by 8h.
+process.env.TZ = "Asia/Manila";
+
 export const pool = new Pool({
   connectionString,
   ssl: { rejectUnauthorized: false },
   max: 10,
   idleTimeoutMillis: 30000,
   connectionTimeoutMillis: 10000,
+  // NOW() defaults must produce Manila wall-clock time too.
+  options: "-c timezone=Asia/Manila",
 });
 
 // Idle-client errors would otherwise crash the process.

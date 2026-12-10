@@ -1,20 +1,8 @@
 import type { NextFunction, Request, Response } from "express";
-import { randomBytes, randomInt, randomUUID } from "crypto";
+import { randomBytes, randomInt } from "crypto";
 import { z } from "zod";
-import {
-	AdminAddUserToGroupCommand,
-	AdminCreateUserCommand,
-	AdminInitiateAuthCommand,
-	AdminDeleteUserCommand,
-	AdminListGroupsForUserCommand,
-	ListUsersCommand,
-	AdminRemoveUserFromGroupCommand,
-	InitiateAuthCommand,
-	CognitoIdentityProviderClient,
-} from "@aws-sdk/client-cognito-identity-provider";
-
-import config from "../config/env";
 import { pool } from "../config/database";
+import { supabaseAdmin } from "../config/supabase";
 const { AppError } = require("../middleware/errorHandler") as typeof import("../middleware/errorHandler");
 
 type AdminUserRole = "REQUESTER" | "PARISH_SECRETARY" | "PARISH_PRIEST" | "ADMIN";
@@ -41,29 +29,10 @@ type AdminUserRecord = {
 	updatedAt: string;
 };
 
-type CognitoUserRecord = {
-	email: string;
-	name: string;
-	role: AdminUserRole;
-};
-
 type MinistryRecord = {
 	id: string;
 	name: string;
 };
-
-type CognitoGroupRole = Exclude<AdminUserRole, "ADMIN">;
-
-let cognitoClient: CognitoIdentityProviderClient | null = null;
-
-function getCognitoClient(): CognitoIdentityProviderClient {
-	if (cognitoClient) {
-		return cognitoClient;
-	}
-
-	cognitoClient = new CognitoIdentityProviderClient({ region: config.awsRegion });
-	return cognitoClient;
-}
 
 const adminUserRoleSchema = z.enum(["REQUESTER", "PARISH_SECRETARY", "PARISH_PRIEST", "ADMIN"]);
 
@@ -86,8 +55,6 @@ const updateMinistrySchema = z.object({
 const deleteUserSchema = z.object({
 	password: z.string().trim().max(256).optional(),
 });
-
-const cognitoGroupRoles: CognitoGroupRole[] = ["REQUESTER", "PARISH_SECRETARY", "PARISH_PRIEST"];
 
 function mapRow(row: Record<string, any>): AdminUserRecord {
 	return {
@@ -124,47 +91,14 @@ function generateTemporaryPassword(): string {
 	return chars.join("");
 }
 
-function getUserAttributeValue(attributes: Array<{ Name?: string; Value?: string }> | undefined, attributeName: string): string | null {
-	return attributes?.find((attribute) => attribute.Name === attributeName)?.Value ?? null;
-}
-
-function mapCognitoGroupToRole(groupName?: string): AdminUserRole {
-	switch (groupName) {
-		case "PARISH_PRIEST":
-			return groupName;
-		case "PARISH_SECRETARY":
-		case "REQUESTER":
-			return groupName;
-		default:
-			return "REQUESTER";
-	}
-}
-
-function mapRoleToCognitoGroup(role: AdminUserRole): CognitoGroupRole {
-	switch (role) {
-		case "ADMIN":
-			return "PARISH_PRIEST";
-		case "PARISH_PRIEST":
-			return "PARISH_PRIEST";
-		case "PARISH_SECRETARY":
-			return "PARISH_SECRETARY";
-		case "REQUESTER":
-		default:
-			return "REQUESTER";
-	}
-}
-
-function mapCognitoCreateUserError(error: any): InstanceType<typeof AppError> | null {
-	if (error?.name === "UsernameExistsException") {
-		return new AppError("A user with that email already exists in Cognito", 409);
+function mapAuthCreateUserError(error: any): InstanceType<typeof AppError> | null {
+	const code = error?.code ?? "";
+	if (code === "email_exists" || code === "user_already_exists") {
+		return new AppError("A user with that email already exists", 409);
 	}
 
-	if (error?.name === "InvalidPasswordException" || error?.name === "InvalidParameterException") {
-		return new AppError("Temporary password does not meet Cognito password requirements", 400);
-	}
-
-	if (error?.name === "ResourceNotFoundException") {
-		return new AppError("Cognito user pool configuration is incomplete", 500);
+	if (code === "weak_password" || code === "validation_failed") {
+		return new AppError("Temporary password does not meet the password requirements", 400);
 	}
 
 	return null;
@@ -192,195 +126,29 @@ export async function getMinistries(req: Request, res: Response, next: NextFunct
 	}
 }
 
-async function listAllCognitoUsers(): Promise<CognitoUserRecord[]> {
-	if (!process.env.AWS_ACCESS_KEY_ID || !process.env.AWS_SECRET_ACCESS_KEY) {
-		return [];
-	}
-
-	const client = getCognitoClient();
-	const users: CognitoUserRecord[] = [];
-	let paginationToken: string | undefined;
-
-	do {
-		const response = await client.send(
-			new ListUsersCommand({
-				UserPoolId: config.cognitoUserPoolId,
-				PaginationToken: paginationToken,
-				Limit: 60,
-			}),
-		);
-
-		for (const user of (response as { Users?: Array<{ Username?: string; Attributes?: Array<{ Name?: string; Value?: string }> }> }).Users ?? []) {
-			const email = getUserAttributeValue(user.Attributes, "email") ?? user.Username ?? "";
-			if (!email) {
-				continue;
-			}
-
-			const name = getUserAttributeValue(user.Attributes, "name") ?? email.split("@")[0] ?? email;
-			let role = "REQUESTER" as AdminUserRole;
-
-			try {
-				const groupsResult = await client.send(
-					new AdminListGroupsForUserCommand({
-						UserPoolId: config.cognitoUserPoolId,
-						Username: email,
-					}),
-				);
-
-				const groupName = groupsResult.Groups?.find((group) => group.GroupName && cognitoGroupRoles.includes(group.GroupName as CognitoGroupRole))?.GroupName;
-				role = mapCognitoGroupToRole(groupName);
-			} catch (groupError) {
-				console.warn(`Unable to read Cognito group for ${email}:`, groupError);
-			}
-
-			users.push({ email, name, role });
-		}
-
-		paginationToken = (response as { PaginationToken?: string }).PaginationToken;
-	} while (paginationToken);
-
-	return users;
+// shortcut: reads auth.users directly (the backend DB role can see the auth schema); use the Admin API listUsers if that changes.
+async function findAuthUserIdByEmail(email: string): Promise<string | null> {
+	const result = await pool.query(`SELECT id FROM auth.users WHERE lower(email) = lower($1) LIMIT 1`, [email]);
+	return (result.rows[0]?.id as string | undefined) ?? null;
 }
 
-async function upsertUserFromCognito(client: import("pg").PoolClient, user: CognitoUserRecord) {
-	await client.query(
-		`INSERT INTO "User" (id, email, name, role, "ministryId", "createdAt", "updatedAt")
-		 VALUES ($1, $2, $3, $4, NULL, NOW(), NOW())
-		 ON CONFLICT (email) DO UPDATE SET
-		 	name = EXCLUDED.name,
-		 	"updatedAt" = NOW()`,
-		[randomUUID(), user.email, user.name, user.role],
-	);
-}
-
-async function syncCognitoRole(email: string, nextRole: AdminUserRole) {
-	const client = getCognitoClient();
-
-	let groupsResult;
-	try {
-		groupsResult = await client.send(
-			new AdminListGroupsForUserCommand({
-				UserPoolId: config.cognitoUserPoolId,
-				Username: email,
-			}),
-		);
-	} catch (error: any) {
-		if (error?.name === "ResourceNotFoundException" || error?.name === "UserNotFoundException") {
-			console.warn(`Skipping Cognito role sync for ${email}: user or group is missing.`);
-			return;
-		}
-
-		throw error;
+async function deleteAuthUser(email: string) {
+	const authUserId = await findAuthUserIdByEmail(email);
+	if (!authUserId) {
+		// Already gone from Supabase Auth: nothing left to delete.
+		return;
 	}
 
-	for (const group of groupsResult.Groups ?? []) {
-		if (group.GroupName && cognitoGroupRoles.includes(group.GroupName as CognitoGroupRole) && group.GroupName !== mapRoleToCognitoGroup(nextRole)) {
-			try {
-				await client.send(
-					new AdminRemoveUserFromGroupCommand({
-						UserPoolId: config.cognitoUserPoolId,
-						Username: email,
-						GroupName: group.GroupName,
-					}),
-				);
-			} catch (error: any) {
-				if (error?.name !== "ResourceNotFoundException") {
-					throw error;
-				}
-			}
-		}
-	}
-
-	try {
-		await client.send(
-			new AdminAddUserToGroupCommand({
-				UserPoolId: config.cognitoUserPoolId,
-				Username: email,
-				GroupName: mapRoleToCognitoGroup(nextRole),
-			}),
-		);
-	} catch (error: any) {
-		if (error?.name !== "ResourceNotFoundException" && error?.name !== "UserNotFoundException") {
-			throw error;
-		}
-
-		console.warn(`Skipping Cognito add-to-group for ${email}: user or group is missing.`);
-	}
-}
-
-async function deleteCognitoUser(email: string) {
-	if (!process.env.AWS_ACCESS_KEY_ID || !process.env.AWS_SECRET_ACCESS_KEY) {
-		throw new AppError(
-			"AWS credentials are not configured on the server, so Cognito users cannot be deleted yet.",
-			500,
-		);
-	}
-
-	try {
-		await getCognitoClient().send(
-			new AdminDeleteUserCommand({
-				UserPoolId: config.cognitoUserPoolId,
-				Username: email,
-			}),
-		);
-	} catch (error: any) {
-		// Already gone from Cognito: nothing left to delete.
-		if (error?.name === "UserNotFoundException") {
-			return;
-		}
+	const { error } = await supabaseAdmin.auth.admin.deleteUser(authUserId);
+	if (error) {
 		throw error;
 	}
 }
 
-async function rollbackCognitoUser(email: string) {
-	try {
-		await deleteCognitoUser(email);
-	} catch (error) {
-		console.error(`Failed to roll back Cognito user for ${email}:`, error);
-	}
-}
-
-async function verifyAdminPassword(email: string, password: string) {
-	try {
-		await getCognitoClient().send(
-			new AdminInitiateAuthCommand({
-				UserPoolId: config.cognitoUserPoolId,
-				ClientId: config.cognitoClientId,
-				AuthFlow: "ADMIN_USER_PASSWORD_AUTH",
-				AuthParameters: {
-					USERNAME: email,
-					PASSWORD: password,
-				},
-			}),
-		);
-	} catch (error: any) {
-		if (error?.name === "NotAuthorizedException" || error?.name === "UserNotFoundException") {
-			throw new AppError("Invalid password", 401);
-		}
-
-		if (error?.name === "InvalidParameterException") {
-			try {
-				await getCognitoClient().send(
-					new InitiateAuthCommand({
-						ClientId: config.cognitoClientId,
-						AuthFlow: "USER_PASSWORD_AUTH",
-						AuthParameters: {
-							USERNAME: email,
-							PASSWORD: password,
-						},
-					}),
-				);
-				return;
-			} catch (fallbackError: any) {
-				if (fallbackError?.name === "NotAuthorizedException" || fallbackError?.name === "UserNotFoundException" || fallbackError?.name === "InvalidParameterException") {
-					throw new AppError("Invalid password", 401);
-				}
-
-				throw fallbackError;
-			}
-		}
-
-		throw error;
+async function rollbackAuthUser(authUserId: string) {
+	const { error } = await supabaseAdmin.auth.admin.deleteUser(authUserId);
+	if (error) {
+		console.error(`Failed to roll back auth user ${authUserId}:`, error);
 	}
 }
 
@@ -410,7 +178,7 @@ export async function listAdminUsers(req: Request, res: Response, next: NextFunc
 			throw new AppError("Unauthorized", 401);
 		}
 
-		let usersResult = await client.query(
+		const usersResult = await client.query(
 			`SELECT
 				u.id,
 				u.email,
@@ -425,31 +193,6 @@ export async function listAdminUsers(req: Request, res: Response, next: NextFunc
 			 ORDER BY u."createdAt" DESC, u.name ASC`,
 		);
 
-		try {
-			const cognitoUsers = await listAllCognitoUsers();
-
-			for (const cognitoUser of cognitoUsers) {
-				await upsertUserFromCognito(client, cognitoUser);
-			}
-
-			usersResult = await client.query(
-				`SELECT
-					u.id,
-					u.email,
-					u.name,
-					u.role,
-					u."ministryId",
-					u."createdAt",
-					u."updatedAt",
-					m.name AS ministry_name
-				 FROM "User" u
-				 LEFT JOIN "Ministry" m ON u."ministryId" = m.id
-				 ORDER BY u."createdAt" DESC, u.name ASC`,
-			);
-		} catch (syncError) {
-			console.error("Failed to sync admin users from Cognito:", syncError);
-		}
-
 		return res.json({ users: usersResult.rows.map(mapRow) });
 	} catch (error) {
 		return next(error);
@@ -460,7 +203,7 @@ export async function listAdminUsers(req: Request, res: Response, next: NextFunc
 
 export async function createAdminUser(req: Request, res: Response, next: NextFunction) {
 	const client = await pool.connect();
-	let cognitoUserCreated = false;
+	let createdAuthUserId: string | null = null;
 	try {
 		if (!req.user) {
 			throw new AppError("Unauthorized", 401);
@@ -474,11 +217,15 @@ export async function createAdminUser(req: Request, res: Response, next: NextFun
 			);
 		}
 
-		const { email, name, role, ministryId } = parsed.data;
+		const { name, role, ministryId } = parsed.data;
+		// Supabase Auth stores emails lowercased; keep the DB row in step.
+		const email = parsed.data.email.trim().toLowerCase();
 		const temporaryPassword = parsed.data.temporaryPassword?.trim() || generateTemporaryPassword();
 
-		const existingUser = await client.query(`SELECT id FROM "User" WHERE email = $1`, [email]);
-		if (existingUser.rows.length > 0) {
+		// A DB row without a sign-in account (e.g. users from before the move to Supabase Auth) gets one created.
+		const existingUser = await client.query(`SELECT id FROM "User" WHERE lower(email) = $1`, [email]);
+		const existingUserId = (existingUser.rows[0]?.id as string | undefined) ?? null;
+		if (existingUserId && (await findAuthUserIdByEmail(email))) {
 			throw new AppError("A user with that email already exists", 409);
 		}
 
@@ -489,33 +236,30 @@ export async function createAdminUser(req: Request, res: Response, next: NextFun
 			}
 		}
 
-		await getCognitoClient().send(
-			new AdminCreateUserCommand({
-				UserPoolId: config.cognitoUserPoolId,
-				Username: email,
-				TemporaryPassword: temporaryPassword,
-				MessageAction: "SUPPRESS",
-				DesiredDeliveryMediums: ["EMAIL"],
-				UserAttributes: [
-					{ Name: "email", Value: email },
-					{ Name: "name", Value: name },
-					{ Name: "email_verified", Value: "true" },
-				],
-			}),
-		);
-		cognitoUserCreated = true;
-
-		try {
-			await syncCognitoRole(email, role);
-		} catch (error) {
-			console.warn(`Unable to sync Cognito groups for ${email}:`, error);
+		// must_change_password makes the login page ask for a new password on first sign-in.
+		const { data: created, error: createError } = await supabaseAdmin.auth.admin.createUser({
+			email,
+			password: temporaryPassword,
+			email_confirm: true,
+			user_metadata: { name, must_change_password: true },
+		});
+		if (createError || !created?.user) {
+			throw createError ?? new Error("Auth user was not created");
 		}
+		createdAuthUserId = created.user.id;
 
-		await client.query(
-			`INSERT INTO "User" (id, email, name, role, "ministryId", "createdAt", "updatedAt")
-			 VALUES ($1, $2, $3, $4, $5, NOW(), NOW())`,
-			[randomUUID(), email, name, role, ministryId ?? null],
-		);
+		if (existingUserId) {
+			await client.query(
+				`UPDATE "User" SET name = $1, role = $2, "ministryId" = $3, "updatedAt" = NOW() WHERE id = $4`,
+				[name, role, ministryId ?? null, existingUserId],
+			);
+		} else {
+			await client.query(
+				`INSERT INTO "User" (id, email, name, role, "ministryId", "createdAt", "updatedAt")
+				 VALUES ($1, $2, $3, $4, $5, NOW(), NOW())`,
+				[createdAuthUserId, email, name, role, ministryId ?? null],
+			);
+		}
 
 		const createdUserResult = await client.query(
 			`SELECT
@@ -529,7 +273,7 @@ export async function createAdminUser(req: Request, res: Response, next: NextFun
 				m.name AS ministry_name
 			 FROM "User" u
 			 LEFT JOIN "Ministry" m ON u."ministryId" = m.id
-			 WHERE u.email = $1`,
+			 WHERE lower(u.email) = $1`,
 			[email],
 		);
 
@@ -538,18 +282,10 @@ export async function createAdminUser(req: Request, res: Response, next: NextFun
 			temporaryPassword,
 		});
 	} catch (error) {
-		const mappedError = mapCognitoCreateUserError(error);
-		if (mappedError) {
-			if (req.body?.email && cognitoUserCreated) {
-				await rollbackCognitoUser(req.body.email);
-			}
-			return next(mappedError);
+		if (createdAuthUserId) {
+			await rollbackAuthUser(createdAuthUserId);
 		}
-
-		if (req.body?.email && cognitoUserCreated) {
-			await rollbackCognitoUser(req.body.email);
-		}
-		return next(error);
+		return next(mapAuthCreateUserError(error) ?? error);
 	} finally {
 		client.release();
 	}
@@ -607,14 +343,6 @@ export async function updateAdminUserRole(req: Request, res: Response, next: Nex
 			);
 		} catch (error) {
 			throw error;
-		}
-
-		if (user.role !== nextRole) {
-			try {
-				await syncCognitoRole(user.email, nextRole);
-			} catch (error) {
-				console.warn(`Unable to sync Cognito role for ${user.email}; database role was updated successfully.`, error);
-			}
 		}
 
 		const updatedResult = await client.query(
@@ -776,7 +504,7 @@ export async function deleteAdminUser(req: Request, res: Response, next: NextFun
 		}
 
 		try {
-			await deleteCognitoUser(userToDelete.email);
+			await deleteAuthUser(userToDelete.email);
 		} catch (error) {
 			await client.query(
 				`INSERT INTO "User" (id, email, name, role, "ministryId", "createdAt", "updatedAt")

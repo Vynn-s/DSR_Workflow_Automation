@@ -1,7 +1,7 @@
-import { CognitoJwtVerifier } from "aws-jwt-verify";
 import { randomUUID } from "crypto";
 import type { NextFunction, Request, Response } from "express";
 import { pool } from "../config/database";
+import { supabaseAdmin } from "../config/supabase";
 import { UserRole, type AuthUser } from "../types";
 
 export const Role = UserRole;
@@ -14,31 +14,8 @@ declare global {
 	}
 }
 
-let verifier: ReturnType<typeof CognitoJwtVerifier.create> | null = null;
-
-function getVerifier() {
-	if (verifier) {
-		return verifier;
-	}
-
-	const userPoolId = process.env.COGNITO_USER_POOL_ID;
-	const clientId = process.env.COGNITO_CLIENT_ID;
-
-	if (!userPoolId || !clientId) {
-		throw new Error("Missing COGNITO_USER_POOL_ID or COGNITO_CLIENT_ID environment variables");
-	}
-
-	verifier = CognitoJwtVerifier.create({
-		userPoolId,
-		tokenUse: "id",
-		clientId,
-	});
-
-	return verifier;
-}
-
-function mapGroupToRole(group?: string): UserRole {
-	switch (group) {
+function mapRole(role?: string): UserRole {
+	switch (role) {
 		case UserRole.ADMIN:
 			return UserRole.ADMIN;
 		case UserRole.PARISH_PRIEST:
@@ -49,16 +26,6 @@ function mapGroupToRole(group?: string): UserRole {
 		default:
 			return UserRole.REQUESTER;
 	}
-}
-
-const rolePriority: UserRole[] = [UserRole.ADMIN, UserRole.PARISH_PRIEST, UserRole.PARISH_SECRETARY, UserRole.REQUESTER];
-
-// Pick the highest-privilege group instead of trusting the first one.
-function pickGroup(groups: unknown): string | undefined {
-	if (!Array.isArray(groups)) {
-		return undefined;
-	}
-	return rolePriority.find((role) => groups.includes(role));
 }
 
 function sendError(res: Response, statusCode: number, message: string) {
@@ -88,27 +55,31 @@ export async function authenticate(
 			return sendError(res, 401, "No token provided");
 		}
 
-		const payload = await getVerifier().verify(token);
-		const group = pickGroup(payload["cognito:groups"]);
-
-		const sub = payload.sub;
-		const email = typeof payload.email === "string" ? payload.email : "";
-		const name = typeof payload.name === "string" && payload.name.trim() ? payload.name.trim() : email.split("@")[0];
-		const cognitoUsername = typeof payload["cognito:username"] === "string" ? payload["cognito:username"] : email;
-		const authTime = typeof payload.auth_time === "number" ? payload.auth_time : undefined;
-
-		if (!sub || !email) {
-			console.error("Token verified but missing required claims:", { sub, email, payload });
+		// shortcut: one Supabase Auth round-trip per request; switch to local JWKS verification if latency matters.
+		const { data, error: authError } = await supabaseAdmin.auth.getUser(token);
+		const authUser = data?.user;
+		if (authError || !authUser) {
 			return sendError(res, 401, "Invalid token");
 		}
 
-		let role = mapGroupToRole(group);
+		const email = authUser.email ?? "";
+		const metaName = typeof authUser.user_metadata?.name === "string" ? authUser.user_metadata.name.trim() : "";
+		const name = metaName || email.split("@")[0];
+		const lastSignIn = authUser.last_sign_in_at ? Date.parse(authUser.last_sign_in_at) : NaN;
+		const authTime = Number.isNaN(lastSignIn) ? undefined : Math.floor(lastSignIn / 1000);
+
+		if (!email) {
+			return sendError(res, 401, "Invalid token");
+		}
+
+		// The DB "User" table is the source of truth for roles; first-time sign-ins start as REQUESTER.
+		let role = UserRole.REQUESTER;
 		let userId: string;
 
 		try {
 			const client = await pool.connect();
 			try {
-				let userResult = await client.query(`SELECT id, role FROM "User" WHERE email = $1`, [email]);
+				let userResult = await client.query(`SELECT id, role FROM "User" WHERE lower(email) = lower($1)`, [email]);
 				if (userResult.rows.length === 0) {
 					// First login: provision the DB user so req.user.id is always a real User.id.
 					await client.query(
@@ -117,13 +88,13 @@ export async function authenticate(
 						 ON CONFLICT (email) DO NOTHING`,
 						[randomUUID(), email, name, role],
 					);
-					userResult = await client.query(`SELECT id, role FROM "User" WHERE email = $1`, [email]);
+					userResult = await client.query(`SELECT id, role FROM "User" WHERE lower(email) = lower($1)`, [email]);
 				}
 				if (userResult.rows.length === 0) {
 					throw new Error("User provisioning failed");
 				}
 				userId = userResult.rows[0].id;
-				role = mapGroupToRole(userResult.rows[0].role);
+				role = mapRole(userResult.rows[0].role);
 			} finally {
 				client.release();
 			}
@@ -136,8 +107,7 @@ export async function authenticate(
 			id: userId,
 			email,
 			role,
-			cognitoUsername,
-			cognitoSub: sub,
+			authUserId: authUser.id,
 			authTime,
 		};
 

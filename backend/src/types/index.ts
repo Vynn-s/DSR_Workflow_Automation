@@ -25,8 +25,7 @@ export interface AuthUser {
 	id: string;
 	email: string;
 	role: UserRole;
-	cognitoUsername?: string;
-	cognitoSub?: string;
+	authUserId?: string;
 	authTime?: number;
 }
 

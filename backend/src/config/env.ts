@@ -6,9 +6,8 @@ interface EnvConfig {
 	port: string;
 	nodeEnv: string;
 	databaseUrl: string;
-	cognitoUserPoolId: string;
-	cognitoClientId: string;
-	awsRegion: string;
+	supabaseUrl: string;
+	supabaseServiceRoleKey: string;
 	frontendUrl: string;
 }
 
@@ -26,9 +25,8 @@ export const config: EnvConfig = {
 	port: process.env.PORT || "3000",
 	nodeEnv: process.env.NODE_ENV || "development",
 	databaseUrl: requireEnv("DATABASE_URL"),
-	cognitoUserPoolId: requireEnv("COGNITO_USER_POOL_ID"),
-	cognitoClientId: requireEnv("COGNITO_CLIENT_ID"),
-	awsRegion: process.env.AWS_REGION || "ap-southeast-1",
+	supabaseUrl: requireEnv("SUPABASE_URL"),
+	supabaseServiceRoleKey: requireEnv("SUPABASE_SERVICE_ROLE_KEY"),
 	frontendUrl: process.env.FRONTEND_URL || "http://localhost:5173",
 };
 

@@ -1508,7 +1508,7 @@ export function AdminDashboard() {
               </div>
               <div>
                 <h2 className="text-lg font-black text-zinc-900 dark:text-zinc-100">Users</h2>
-                <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">Audit activity and Cognito account controls.</p>
+                <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">Audit activity and account controls.</p>
               </div>
             </div>
 
@@ -1581,7 +1581,7 @@ export function AdminDashboard() {
               <div className="rounded-2xl border border-zinc-200 bg-zinc-50/70 p-4 dark:border-zinc-800 dark:bg-zinc-900/40">
                 <div className="mb-4 flex items-center justify-between gap-3">
                   <div>
-                    <h3 className="text-sm font-black text-zinc-900 dark:text-zinc-100">Create Cognito User</h3>
+                    <h3 className="text-sm font-black text-zinc-900 dark:text-zinc-100">Create User</h3>
                     <p className="text-[11px] text-zinc-500 dark:text-zinc-400">Add account access, role, and optional ministry assignment.</p>
                   </div>
                 </div>
@@ -1660,7 +1660,7 @@ export function AdminDashboard() {
                     className="inline-flex items-center gap-2 rounded-lg bg-[#0F3B8C] px-5 py-3 text-sm font-semibold text-white hover:bg-[#0d3380] dark:hover:bg-[#1a4fab] disabled:cursor-not-allowed disabled:opacity-60"
                   >
                     <KeyRound className="w-4 h-4" />
-                    {creatingUser ? "Creating..." : "Create User in Cognito"}
+                    {creatingUser ? "Creating..." : "Create User"}
                   </button>
                 </div>
                 </div>
@@ -1838,7 +1838,7 @@ export function AdminDashboard() {
                 <p className="mt-3 text-xs text-zinc-400 dark:text-zinc-500">Showing {adminUsers.length} of {adminUsers.length} results</p>
 
                 <p className="mt-4 text-xs text-zinc-500 dark:text-zinc-400">
-                  New users are created in Cognito and synced to the database. Role updates also update Cognito groups.
+                  New users get a sign-in account and a temporary password, which they must change on first login. Roles are managed here.
                 </p>
               </div>
             </div>

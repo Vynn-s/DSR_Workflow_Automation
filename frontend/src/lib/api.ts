@@ -1,5 +1,5 @@
 import axios, { AxiosError, type AxiosInstance, type AxiosRequestConfig, type InternalAxiosRequestConfig } from "axios";
-import { fetchAuthSession, signOut } from "aws-amplify/auth";
+import { supabase } from "./supabase";
 
 if (import.meta.env.DEV && !import.meta.env.VITE_API_URL) {
   console.warn("VITE_API_URL is not defined");
@@ -19,7 +19,7 @@ function readCookie(name: string) {
 
 async function clearSessionAndRedirect() {
   try {
-    await signOut({ global: true });
+    await supabase.auth.signOut();
   } catch {
     // Ignore sign-out failures; redirect still blocks stale sessions.
   }
@@ -37,12 +37,12 @@ const api = axios.create({
   },
 });
 
-// Attach Cognito idToken as Bearer when available (Amplify v6 syntax)
+// Attach the Supabase access token as Bearer when signed in (supabase-js refreshes it).
 api.interceptors.request.use(async (config: InternalAxiosRequestConfig) => {
   try {
-    const session = await fetchAuthSession();
-    const token = session.tokens?.idToken?.toString();
-    const expiresAt = session.tokens?.idToken?.payload.exp;
+    const { data } = await supabase.auth.getSession();
+    const token = data.session?.access_token;
+    const expiresAt = data.session?.expires_at;
 
     if (typeof expiresAt === "number" && expiresAt * 1000 <= Date.now()) {
       await clearSessionAndRedirect();

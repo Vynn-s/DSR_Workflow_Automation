@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
-import { fetchAuthSession, fetchUserAttributes, getCurrentUser, signIn, signOut } from "aws-amplify/auth";
+import type { Session } from "@supabase/supabase-js";
 import api from "../lib/api";
+import { supabase } from "../lib/supabase";
 
 export enum UserRole {
   REQUESTER = "REQUESTER",
@@ -28,6 +29,8 @@ interface AuthContextValue {
   login: (email: string, password: string) => Promise<LoginResult>;
   /** Load the signed-in user after sign-in (or after completing a sign-in challenge). */
   completeSignIn: (fallbackEmail?: string) => Promise<UserRole | null>;
+  /** Finish the first-login challenge for admin-created accounts by setting a new password. */
+  setNewPassword: (password: string) => Promise<void>;
   logout: () => Promise<void>;
 }
 
@@ -47,23 +50,9 @@ function mapGroupToRole(group?: string): UserRole {
   }
 }
 
-function getRoleFromSessionGroups(session: Awaited<ReturnType<typeof fetchAuthSession>>): UserRole {
-  const groups = session.tokens?.idToken?.payload["cognito:groups"];
-
-  if (Array.isArray(groups)) {
-    const names = groups.map(String);
-    // Highest privilege wins; Cognito group order is not meaningful.
-    for (const role of [UserRole.ADMIN, UserRole.PARISH_PRIEST, UserRole.PARISH_SECRETARY]) {
-      if (names.includes(role)) return role;
-    }
-  }
-
-  return UserRole.REQUESTER;
-}
-
 type MeUser = { id?: string; email?: string; name?: string; role?: string; ministryId?: string | null };
 
-// DB role is the source of truth; fall back to Cognito groups only on non-401 failures.
+// DB role is the source of truth; if /auth/me is unreachable the user gets the least-privileged role.
 async function fetchMe(): Promise<MeUser | null> {
   try {
     const res = await api.get<{ user: MeUser }>("/auth/me");
@@ -74,28 +63,33 @@ async function fetchMe(): Promise<MeUser | null> {
   }
 }
 
+async function getSession(): Promise<Session | null> {
+  const { data } = await supabase.auth.getSession();
+  return data.session;
+}
+
+function mustChangePassword(session: Session | null): boolean {
+  return Boolean(session?.user.user_metadata?.must_change_password);
+}
+
 async function buildUser(fallbackEmail = ""): Promise<User | null> {
-  const [session, currentUser, attributes] = await Promise.all([
-    fetchAuthSession(),
-    getCurrentUser(),
-    fetchUserAttributes(),
-  ]);
-  if (isSessionExpired(session)) return null;
+  const session = await getSession();
+  if (!session || isSessionExpired(session)) return null;
 
   const me = await fetchMe();
-  const email = me?.email ?? attributes.email ?? fallbackEmail;
+  const meta = session.user.user_metadata ?? {};
+  const email = me?.email ?? session.user.email ?? fallbackEmail;
   return {
-    id: me?.id ?? currentUser.userId,
+    id: me?.id ?? session.user.id,
     email,
-    name: me?.name ?? attributes.name ?? currentUser.username ?? email,
-    role: me?.role ? mapGroupToRole(me.role) : getRoleFromSessionGroups(session),
-    ministryId: (me ? me.ministryId : attributes["custom:ministryId"]) || undefined,
+    name: me?.name || (typeof meta.name === "string" ? meta.name : "") || email,
+    role: me?.role ? mapGroupToRole(me.role) : UserRole.REQUESTER,
+    ministryId: me?.ministryId || undefined,
   };
 }
 
-function isSessionExpired(session: Awaited<ReturnType<typeof fetchAuthSession>>): boolean {
-  const expiresAt = session.tokens?.idToken?.payload.exp;
-  return typeof expiresAt === "number" && expiresAt * 1000 <= Date.now();
+function isSessionExpired(session: Session): boolean {
+  return typeof session.expires_at === "number" && session.expires_at * 1000 <= Date.now();
 }
 
 function clearAuthStorage() {
@@ -108,7 +102,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(async () => {
     try {
-      await signOut({ global: true });
+      await supabase.auth.signOut();
     } catch {
       // Ignore logout failures; local auth state must still be cleared.
     } finally {
@@ -123,7 +117,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     async function loadCurrentUser() {
       try {
-        await getCurrentUser();
+        // A pending first-login password change must be finished from the login page.
+        const session = await getSession();
+        if (!session || mustChangePassword(session)) {
+          if (session) await supabase.auth.signOut();
+          if (isMounted) setUser(null);
+          return;
+        }
         const nextUser = await buildUser();
         if (!nextUser) {
           await logout();
@@ -158,8 +158,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     const intervalId = window.setInterval(async () => {
       try {
-        const session = await fetchAuthSession();
-        if (isSessionExpired(session)) {
+        // supabase-js refreshes tokens itself; a missing session means it could not.
+        const session = await getSession();
+        if (!session || isSessionExpired(session)) {
           await logout();
         }
       } catch {
@@ -174,17 +175,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     clearAuthStorage();
     const trimmedEmail = email.trim();
 
-    try {
-      await signOut();
-    } catch {
-      // No active session to clear before sign-in.
-    }
+    const { data, error } = await supabase.auth.signInWithPassword({ email: trimmedEmail, password });
+    if (error) throw error;
 
-    const result = await signIn({ username: trimmedEmail, password });
-    const step = result.nextStep?.signInStep;
-
-    if (!result.isSignedIn && step && step !== "DONE") {
-      return { status: "challenge", step };
+    if (mustChangePassword(data.session)) {
+      return { status: "challenge", step: "NEW_PASSWORD_REQUIRED" };
     }
 
     return { status: "done", role: await completeSignIn(trimmedEmail) };
@@ -201,6 +196,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return nextUser.role;
   };
 
+  const setNewPassword = async (password: string) => {
+    const { error } = await supabase.auth.updateUser({ password, data: { must_change_password: false } });
+    if (error) throw error;
+  };
+
   return (
     <AuthContext.Provider
       value={{
@@ -209,6 +209,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         isAuthenticated: Boolean(user),
         login,
         completeSignIn,
+        setNewPassword,
         logout,
       }}
     >

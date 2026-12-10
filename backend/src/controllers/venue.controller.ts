@@ -1,16 +1,7 @@
 import type { NextFunction, Request, Response } from "express";
 const { z } = require("zod") as typeof import("zod");
-import {
-	AdminInitiateAuthCommand,
-	InitiateAuthCommand,
-	ListUsersCommand,
-	CognitoIdentityProviderClient,
-} from "@aws-sdk/client-cognito-identity-provider";
-
-import config from "../config/env";
 import { pool } from "../config/database";
-
-let cognitoClient: CognitoIdentityProviderClient | null = null;
+import { verifyPassword } from "../config/supabase";
 
 const { AppError } = require("../middleware/errorHandler") as typeof import("../middleware/errorHandler");
 
@@ -38,96 +29,10 @@ function canManageVenues(role?: string): boolean {
 	return role === "ADMIN" || role === "PARISH_PRIEST";
 }
 
-function getCognitoClient(): CognitoIdentityProviderClient {
-	if (cognitoClient) {
-		return cognitoClient;
+async function verifyCurrentAdminPassword(user: { email: string }, password: string) {
+	if (!(await verifyPassword(user.email, password))) {
+		throw new AppError("Invalid password", 401);
 	}
-
-	cognitoClient = new CognitoIdentityProviderClient({ region: config.awsRegion });
-	return cognitoClient;
-}
-
-async function resolveCognitoUsernameByEmail(email: string): Promise<string | null> {
-	try {
-		const response = await getCognitoClient().send(
-			new ListUsersCommand({
-				UserPoolId: config.cognitoUserPoolId,
-				Filter: `email = \"${email.replace(/\"/g, "")}\"`,
-				Limit: 1,
-			}),
-		);
-
-		return response.Users?.[0]?.Username ?? null;
-	} catch (error) {
-		console.warn(`Unable to resolve Cognito username for ${email}; continuing with available username candidates.`, error);
-		return null;
-	}
-}
-
-async function verifyWithSingleUsername(username: string, password: string): Promise<boolean> {
-	try {
-		await getCognitoClient().send(
-			new AdminInitiateAuthCommand({
-				UserPoolId: config.cognitoUserPoolId,
-				ClientId: config.cognitoClientId,
-				AuthFlow: "ADMIN_USER_PASSWORD_AUTH",
-				AuthParameters: {
-					USERNAME: username,
-					PASSWORD: password,
-				},
-			}),
-		);
-
-		return true;
-	} catch (error: any) {
-		if (error?.name === "NotAuthorizedException" || error?.name === "UserNotFoundException") {
-			return false;
-		}
-
-		if (error?.name === "InvalidParameterException") {
-			try {
-				await getCognitoClient().send(
-					new InitiateAuthCommand({
-						ClientId: config.cognitoClientId,
-						AuthFlow: "USER_PASSWORD_AUTH",
-						AuthParameters: {
-							USERNAME: username,
-							PASSWORD: password,
-						},
-					}),
-				);
-
-				return true;
-			} catch (fallbackError: any) {
-				if (fallbackError?.name === "NotAuthorizedException" || fallbackError?.name === "UserNotFoundException" || fallbackError?.name === "InvalidParameterException") {
-					return false;
-				}
-
-				throw fallbackError;
-			}
-		}
-
-		throw error;
-	}
-}
-
-async function verifyCurrentAdminPassword(user: { email: string; cognitoUsername?: string; cognitoSub?: string }, password: string) {
-	const resolvedUsername = await resolveCognitoUsernameByEmail(user.email);
-	const usernameCandidates = [
-		user.cognitoUsername,
-		resolvedUsername,
-		user.email,
-		user.cognitoSub,
-	].filter((value, index, all): value is string => Boolean(value && all.indexOf(value) === index));
-
-	for (const username of usernameCandidates) {
-		const verified = await verifyWithSingleUsername(username, password);
-		if (verified) {
-			return;
-		}
-	}
-
-	throw new AppError("Invalid password", 401);
 }
 
 export async function getVenues(req: Request, res: Response, next: NextFunction) {
@@ -137,8 +42,7 @@ export async function getVenues(req: Request, res: Response, next: NextFunction)
 			throw new AppError("Unauthorized", 401);
 		}
 
-		// Lookup the user's ministry by email. req.user.id is the Cognito sub,
-		// but the DB "User" row is keyed by email in this app.
+		// Lookup the user's ministry by email (the DB "User" row is matched by email).
 		const ministryResult = await client.query(
 			`SELECT "ministryId" FROM "User" WHERE email = $1`,
 			[req.user.email],

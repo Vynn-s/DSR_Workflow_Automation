@@ -1,15 +1,14 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Navigate, useLocation, useNavigate } from "react-router";
-import { confirmSignIn } from "aws-amplify/auth";
 import { Eye, EyeOff, Moon, Sun } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
 import { isPathAllowedForRole, roleDashboards } from "../../components/ProtectedRoute";
 
 function friendlyAuthError(err: unknown): string {
-  const name = (err as { name?: string })?.name;
-  if (name === "NotAuthorizedException" || name === "UserNotFoundException") return "Incorrect email or password.";
-  if (name === "InvalidPasswordException") return "That password does not meet the requirements. Try a longer, more complex one.";
-  if (name === "LimitExceededException" || name === "TooManyRequestsException") return "Too many attempts. Please wait a moment and try again.";
+  const { code, status } = (err as { code?: string; status?: number }) ?? {};
+  if (code === "invalid_credentials") return "Incorrect email or password.";
+  if (code === "weak_password" || code === "same_password") return "That password does not meet the requirements. Try a longer, more complex one.";
+  if (code === "over_request_rate_limit" || status === 429) return "Too many attempts. Please wait a moment and try again.";
   return "Unable to sign in right now. Please try again.";
 }
 
@@ -18,7 +17,7 @@ function friendlyAuthError(err: unknown): string {
 export function LoginPage() {
   const navigate = useNavigate();
   const location = useLocation();
-  const { login, completeSignIn, user, isLoading: authLoading } = useAuth();
+  const { login, completeSignIn, setNewPassword: saveNewPassword, user, isLoading: authLoading } = useAuth();
   const [needsNewPassword, setNeedsNewPassword] = useState(false);
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -63,7 +62,7 @@ export function LoginPage() {
 
       if (result.status === "done") {
         goToDashboard(result.role);
-      } else if (result.step === "CONFIRM_SIGN_IN_WITH_NEW_PASSWORD_REQUIRED") {
+      } else if (result.step === "NEW_PASSWORD_REQUIRED") {
         setNeedsNewPassword(true);
       } else {
         setError("This account needs an extra sign-in step that this portal does not support. Please contact the parish office.");
@@ -90,11 +89,7 @@ export function LoginPage() {
 
     setIsLoading(true);
     try {
-      const result = await confirmSignIn({ challengeResponse: newPassword });
-      if (!result.isSignedIn) {
-        setError("Unable to finish sign-in. Please contact the parish office.");
-        return;
-      }
+      await saveNewPassword(newPassword);
       goToDashboard(await completeSignIn(email.trim()));
     } catch (err) {
       setError(friendlyAuthError(err));

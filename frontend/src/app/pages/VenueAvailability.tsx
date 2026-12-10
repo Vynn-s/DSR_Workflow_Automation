@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { MapPin, Clock, CheckCircle2, Calendar, List, ChevronLeft, ChevronRight, X, User, UserCheck, RefreshCw } from "lucide-react";
 import api from "../../lib/api";
+import { useAuth } from "../../context/AuthContext";
+import { statusBadgeClass } from "../../lib/status";
 import { fetchVenues } from "../../lib/venues";
 import { EmptyState, PageHeader, SkeletonRows } from "../components/ui/page";
 
@@ -85,7 +87,14 @@ function convertToBookedSlot(request: ApiResponse['requests'][0]): BookedSlot {
 
 const ALL_VENUES_VALUE = "__all__";
 
+function dashboardPath(role?: string) {
+  if (role === "ADMIN") return "/admin";
+  if (role === "PARISH_SECRETARY" || role === "PARISH_PRIEST") return "/approver";
+  return "/requester";
+}
+
 export function VenueAvailability() {
+  const { user } = useAuth();
   const [selectedVenue, setSelectedVenue] = useState<string>(ALL_VENUES_VALUE);
   const [venues, setVenues] = useState<string[]>([]);
   const [bookingsByVenue, setBookingsByVenue] = useState<Record<string, BookedSlot[]>>({});
@@ -160,13 +169,20 @@ export function VenueAvailability() {
       setError("Unable to load venue availability. Please try again later.");
       setVenues([]);
       setBookingsByVenue({});
-      setSelectedVenue(null);
+      setSelectedVenue(ALL_VENUES_VALUE);
       setSelectedDayBookings(null);
     } finally {
       setIsLoading(false);
       setIsRefreshing(false);
     }
   }, []);
+
+  useEffect(() => {
+    if (!selectedDayBookings) return;
+    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") setSelectedDayBookings(null); };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [selectedDayBookings]);
 
   useEffect(() => {
     document.title = "Venue Availability — CathedralFlow";
@@ -198,8 +214,18 @@ export function VenueAvailability() {
 
   if (error) {
     return (
-      <div className="p-10 text-center">
-        <p className="text-red-700 dark:text-red-400 font-medium">{error}</p>
+      <div className="space-y-6">
+        <PageHeader title="Venue Availability" description="View current bookings and available time slots (read-only)." breadcrumbs={[{ label: "Dashboard", to: dashboardPath(user?.role) }, { label: "Venue Availability" }]} />
+        <div role="alert" className="flex flex-col items-center gap-3 rounded-3xl border border-red-200 bg-red-50 p-8 text-center dark:border-red-500/20 dark:bg-red-500/10">
+          <p className="font-medium text-red-700 dark:text-red-300">{error}</p>
+          <button
+            type="button"
+            onClick={() => void loadAvailability("initial")}
+            className="rounded-xl bg-[#0F3B8C] px-4 py-2 text-xs font-black !text-white hover:bg-[#0d3380] dark:hover:bg-[#1a4fab]"
+          >
+            Try again
+          </button>
+        </div>
       </div>
     );
   }
@@ -276,7 +302,7 @@ export function VenueAvailability() {
   return (
     <div>
       <div className="mb-10">
-        <PageHeader title="Venue Availability" description="View current bookings and available time slots (read-only)." breadcrumbs={[{ label: "Dashboard", to: "/requester" }, { label: "Venue Availability" }]} />
+        <PageHeader title="Venue Availability" description="View current bookings and available time slots (read-only)." breadcrumbs={[{ label: "Dashboard", to: dashboardPath(user?.role) }, { label: "Venue Availability" }]} />
       </div>
 
       {/* Controls: Venue Selector and View Toggle */}
@@ -320,6 +346,8 @@ export function VenueAvailability() {
         {/* View Toggle */}
         <div className="flex gap-2 bg-zinc-100 dark:bg-zinc-950 p-1.5 rounded-xl border border-zinc-200 dark:border-zinc-800">
           <button
+            type="button"
+            aria-pressed={viewMode === "list"}
             onClick={() => setViewMode("list")}
             className={`px-5 py-2.5 text-sm font-semibold rounded-lg transition-colors duration-150 flex items-center gap-2 ${
               viewMode === "list"
@@ -331,6 +359,8 @@ export function VenueAvailability() {
             List View
           </button>
           <button
+            type="button"
+            aria-pressed={viewMode === "calendar"}
             onClick={() => setViewMode("calendar")}
             className={`px-5 py-2.5 text-sm font-semibold rounded-lg transition-colors duration-150 flex items-center gap-2 ${
               viewMode === "calendar"
@@ -370,11 +400,7 @@ export function VenueAvailability() {
                         {slot.requestId}
                       </span>
                       <span
-                        className={`inline-flex items-center gap-2 px-4 py-1.5 text-xs font-bold rounded-full ${
-                          slot.status === "Approved"
-                            ? "bg-[#00A859]/15 text-[#00A859] border border-[#00A859]/20"
-                            : "bg-[#C99700]/15 text-[#C99700] dark:text-amber-300 border border-[#C99700]/20"
-                        }`}
+                        className={`inline-flex items-center gap-2 px-4 py-1.5 text-xs font-bold rounded-full border ${statusBadgeClass(slot.status)}`}
                       >
                         {slot.status === "Approved" && <CheckCircle2 className="w-4 h-4" />}
                         {slot.status === "Pending" && <Clock className="w-4 h-4" />}
@@ -382,7 +408,7 @@ export function VenueAvailability() {
                       </span>
                     </div>
 
-                    <div className="grid grid-cols-3 gap-6 mb-5">
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-3 sm:gap-6 mb-5">
                       <div>
                         <p className="text-[10px] font-black text-zinc-400 dark:text-zinc-500 uppercase tracking-wider mb-2">Date</p>
                         <p className="text-sm font-bold text-zinc-900 dark:text-zinc-100">
@@ -421,7 +447,7 @@ export function VenueAvailability() {
                     )}
 
                     {/* Requester and Approver */}
-                    <div className="grid grid-cols-2 gap-4">
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                       <div>
                         <p className="text-[10px] font-black text-zinc-400 dark:text-zinc-500 uppercase tracking-wider mb-2">Requested By</p>
                         <div className="flex items-start gap-2 bg-white dark:bg-zinc-950/60 p-3 rounded-lg border border-zinc-200 dark:border-zinc-800">
@@ -515,12 +541,16 @@ export function VenueAvailability() {
             </div>
             <div className="flex items-center gap-2">
               <button
+                type="button"
+                aria-label="Previous month"
                 onClick={previousMonth}
                 className="p-2.5 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-lg text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-zinc-100 transition-colors duration-150"
               >
                 <ChevronLeft className="w-5 h-5" />
               </button>
               <button
+                type="button"
+                aria-label="Next month"
                 onClick={nextMonth}
                 className="p-2.5 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-lg text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-zinc-100 transition-colors duration-150"
               >
@@ -531,7 +561,7 @@ export function VenueAvailability() {
 
           <div className="p-8">
             {/* Day Headers */}
-            <div className="grid grid-cols-7 gap-2 mb-3">
+            <div className="grid grid-cols-7 gap-1 sm:gap-2 mb-3">
               {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((day) => (
                 <div key={day} className="text-center py-3 font-black text-[10px] text-zinc-500 dark:text-zinc-400 uppercase tracking-wider bg-zinc-100 dark:bg-zinc-950 rounded-xl">
                   {day}
@@ -540,7 +570,7 @@ export function VenueAvailability() {
             </div>
 
             {/* Calendar Grid */}
-            <div className="grid grid-cols-7 gap-2">
+            <div className="grid grid-cols-7 gap-1 sm:gap-2">
               {calendarDays.map((day, index) => {
                 if (day === null) {
                   return <div key={`empty-${index}`} className="aspect-square" />;
@@ -552,10 +582,13 @@ export function VenueAvailability() {
                 const hasPending = bookings.some(b => b.status === "Pending");
 
                 return (
-                  <div
+                  <button
+                    type="button"
                     key={day}
+                    aria-label={`${currentMonthName} ${day}, ${currentYear}: ${bookings.length} event${bookings.length === 1 ? "" : "s"}`}
+                    disabled={!hasBookings}
                     onClick={() => hasBookings && setSelectedDayBookings(bookings)}
-                    className={`aspect-square rounded-2xl p-3 transition-colors duration-150 group relative border bg-white dark:bg-zinc-950/60 shadow-sm ${
+                    className={`aspect-square rounded-2xl p-1 sm:p-3 text-left transition-colors duration-150 group relative border bg-white dark:bg-zinc-950/60 shadow-sm ${
                       hasBookings
                         ? hasApproved && hasPending
                           ? "border-zinc-200 dark:border-zinc-800 border-l-4 border-l-[#C99700] cursor-pointer"
@@ -612,7 +645,7 @@ export function VenueAvailability() {
                         </div>
                       </div>
                     )}
-                  </div>
+                  </button>
                 );
               })}
             </div>
@@ -641,21 +674,23 @@ export function VenueAvailability() {
 
       {/* Booking Details Modal */}
       {selectedDayBookings && selectedDayBookings.length > 0 && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-md z-50 flex items-center justify-center p-6">
+        <div role="dialog" aria-modal="true" aria-label="Event details" className="fixed inset-0 bg-slate-900/60 backdrop-blur-md z-50 flex items-center justify-center p-6">
             <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 shadow-2xl max-w-3xl w-full overflow-hidden max-h-[90vh] overflow-y-auto">
             {/* Modal Header */}
-            <div className="bg-gradient-to-r from-blue-600 to-indigo-600 px-8 py-6 flex items-center justify-between sticky top-0 z-10">
+            <div className="bg-white dark:bg-zinc-950 border-b border-zinc-200 dark:border-zinc-800 px-8 py-6 flex items-center justify-between sticky top-0 z-10">
               <div>
-                <h3 className="font-semibold text-white text-xl">Event Details</h3>
-                <p className="text-sm text-blue-100 mt-1">
+                <h3 className="font-semibold text-zinc-900 dark:text-zinc-100 text-xl">Event Details</h3>
+                <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-1">
                   {selectedDayBookings[0].date} • {selectedVenue}
                 </p>
               </div>
               <button
+                type="button"
+                aria-label="Close"
                 onClick={() => setSelectedDayBookings(null)}
-                className="p-2 hover:bg-white/20 hover:text-white dark:hover:bg-white/20 dark:hover:text-white rounded-lg transition-colors duration-150"
+                className="p-2 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-lg transition-colors duration-150"
               >
-                <X className="w-6 h-6 text-white" />
+                <X className="w-6 h-6 text-zinc-600 dark:text-zinc-300" />
               </button>
             </div>
 
@@ -674,11 +709,7 @@ export function VenueAvailability() {
                     {/* Status Badge */}
                     <div className="flex items-center justify-between mb-6">
                       <span
-                        className={`inline-flex items-center gap-2 px-4 py-2 text-sm font-bold rounded-full ${
-                          booking.status === "Approved"
-                            ? "bg-emerald-600 text-white dark:text-white"
-                            : "bg-amber-600 text-white dark:text-white"
-                        }`}
+                        className={`inline-flex items-center gap-2 px-4 py-2 text-sm font-bold rounded-full border ${statusBadgeClass(booking.status)}`}
                       >
                         {booking.status === "Approved" && <CheckCircle2 className="w-4 h-4" />}
                         {booking.status === "Pending" && <Clock className="w-4 h-4" />}
@@ -687,7 +718,7 @@ export function VenueAvailability() {
                     </div>
 
                     {/* Details Grid */}
-                    <div className="grid grid-cols-2 gap-6 mb-6">
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-6 mb-6">
                       <div>
                         <p className="text-xs font-bold text-zinc-500 dark:text-zinc-400 uppercase tracking-wider mb-2">Time</p>
                         <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">{booking.time}</p>

@@ -17,7 +17,7 @@ type LiveUserRow = {
   lastSeen: string;
 };
 
-type UserRoleOption = "REQUESTER" | "PARISH_SECRETARY" | "ADMIN";
+type UserRoleOption = LiveUserRow["role"];
 
 type AdminUserRow = {
   id: string;
@@ -42,6 +42,8 @@ type AuditLogItem = {
   } | null;
   venueRequest?: {
     id: string;
+    eventName?: string | null;
+    purpose?: string | null;
     startDateTime?: string;
     venue?: { name: string } | null;
     requester?: { name: string } | null;
@@ -179,6 +181,7 @@ function formatRole(role: LiveUserRow["role"]): string {
     case "PARISH_SECRETARY":
       return "Parish Secretary";
     case "PARISH_PRIEST":
+      return "Parish Priest";
     case "ADMIN":
       return "Administrator";
     default:
@@ -186,9 +189,13 @@ function formatRole(role: LiveUserRow["role"]): string {
   }
 }
 
-function normalizeRoleOption(role: LiveUserRow["role"]): UserRoleOption {
-  return role === "PARISH_PRIEST" ? "ADMIN" : role;
+function apiErrorMessage(error: unknown, fallback: string): string {
+  const message = (error as { response?: { data?: { error?: { message?: unknown } } } } | null)?.response?.data?.error?.message;
+  return typeof message === "string" && message ? message : fallback;
 }
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const isValidCapacity = (value: string) => /^\d+$/.test(value.trim()) && Number(value) >= 1;
 
 function getDayKey(date: Date): string {
   return date.toISOString().slice(0, 10);
@@ -534,6 +541,8 @@ export function AdminDashboard() {
     temporaryPassword: "",
   });
   const [creatingUser, setCreatingUser] = useState(false);
+  const [createdCredentials, setCreatedCredentials] = useState<{ email: string; password: string } | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
   const [userCreateMessage, setUserCreateMessage] = useState<string | null>(null);
   const [userCreateMessageType, setUserCreateMessageType] = useState<"success" | "error" | null>(null);
   const [savingUserRoleId, setSavingUserRoleId] = useState<string | null>(null);
@@ -597,7 +606,7 @@ export function AdminDashboard() {
         setAdminUsers(adminUsersResult.value.users ?? []);
         setUserRoleDrafts(
           Object.fromEntries(
-            (adminUsersResult.value.users ?? []).map((user) => [user.id, normalizeRoleOption(user.role)])
+            (adminUsersResult.value.users ?? []).map((user) => [user.id, user.role])
           )
         );
         setUserMinistryDrafts(
@@ -678,7 +687,22 @@ export function AdminDashboard() {
       window.removeEventListener("focus", refreshOnFocus);
       document.removeEventListener("visibilitychange", refreshOnFocus);
     };
-  }, [isAuthLoading, reportView]);
+  }, [isAuthLoading, reportView, reloadKey]);
+
+  useEffect(() => {
+    if (!deleteTargetUser && !selectedEventReport && !isVenueModalOpen && !isCreateVenueModalOpen && !deleteVenueTarget) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      setDeleteTargetUser(null);
+      setSelectedEventReport(null);
+      setIsVenueModalOpen(false);
+      setIsCreateVenueModalOpen(false);
+      setDeleteVenueTarget(null);
+      setDeleteVenuePassword("");
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [deleteTargetUser, selectedEventReport, isVenueModalOpen, isCreateVenueModalOpen, deleteVenueTarget]);
 
   const activityUsers = useMemo(() => adminUsers, [adminUsers]);
   const visibleAuditLogs = useMemo(() => auditLogs.filter((log) => isVisibleAuditAction(log.action)), [auditLogs]);
@@ -699,10 +723,10 @@ export function AdminDashboard() {
   const userRoleCounts = useMemo(() => {
     return adminUsers.reduce(
       (counts, user) => {
-        counts[normalizeRoleOption(user.role)] += 1;
+        counts[user.role] += 1;
         return counts;
       },
-      { REQUESTER: 0, PARISH_SECRETARY: 0, ADMIN: 0 } as Record<UserRoleOption, number>,
+      { REQUESTER: 0, PARISH_SECRETARY: 0, PARISH_PRIEST: 0, ADMIN: 0 } as Record<UserRoleOption, number>,
     );
   }, [adminUsers]);
   const selectedVenue = venues.find((venue) => venue.id === selectedVenueId) ?? null;
@@ -784,6 +808,17 @@ export function AdminDashboard() {
       return;
     }
 
+    if (!venueDraft.name.trim()) {
+      setVenueSaveMessage("Venue name is required.");
+      setVenueSaveMessageType("error");
+      return;
+    }
+    if (!isValidCapacity(venueDraft.capacity)) {
+      setVenueSaveMessage("Capacity must be a whole number of at least 1.");
+      setVenueSaveMessageType("error");
+      return;
+    }
+
     setSavingVenueId(selectedVenueId);
     setVenueSaveMessage(null);
     setVenueSaveMessageType(null);
@@ -803,9 +838,10 @@ export function AdminDashboard() {
       closeVenueModal();
     } catch (error) {
       console.warn("Failed to save venue");
-      setVenueSaveMessage("Unable to save venue changes right now.");
+      const message = apiErrorMessage(error, "Unable to save venue changes right now.");
+      setVenueSaveMessage(message);
       setVenueSaveMessageType("error");
-      toast.error("Something went wrong. Please try again.");
+      toast.error(message);
     } finally {
       setSavingVenueId(null);
     }
@@ -830,8 +866,13 @@ export function AdminDashboard() {
   };
 
   const createVenue = async () => {
-    if (!newVenueDraft.name.trim() || !newVenueDraft.capacity.trim()) {
-      setVenueCreateMessage("Venue name and capacity are required.");
+    if (!newVenueDraft.name.trim()) {
+      setVenueCreateMessage("Venue name is required.");
+      setVenueCreateMessageType("error");
+      return;
+    }
+    if (!isValidCapacity(newVenueDraft.capacity)) {
+      setVenueCreateMessage("Capacity must be a whole number of at least 1.");
       setVenueCreateMessageType("error");
       return;
     }
@@ -862,9 +903,10 @@ export function AdminDashboard() {
       setIsCreateVenueModalOpen(false);
     } catch (error) {
       console.warn("Failed to create venue");
-      setVenueCreateMessage("Unable to create venue right now.");
+      const message = apiErrorMessage(error, "Unable to create venue right now.");
+      setVenueCreateMessage(message);
       setVenueCreateMessageType("error");
-      toast.error("Something went wrong. Please try again.");
+      toast.error(message);
     } finally {
       setCreatingVenue(false);
     }
@@ -920,15 +962,7 @@ export function AdminDashboard() {
       closeDeleteVenueModal();
     } catch (error) {
       console.warn("Failed to delete venue");
-      const apiMessage =
-        typeof error === "object" &&
-        error !== null &&
-        "response" in error &&
-        typeof (error as { response?: { data?: { error?: { message?: string } } } }).response?.data?.error?.message === "string"
-          ? (error as { response?: { data?: { error?: { message?: string } } } }).response?.data?.error?.message
-          : null;
-
-      setVenueDeleteMessage(apiMessage ?? "Unable to delete venue right now.");
+      setVenueDeleteMessage(apiErrorMessage(error, "Unable to delete venue right now."));
       setVenueDeleteMessageType("error");
     } finally {
       setDeletingVenueId(null);
@@ -938,6 +972,11 @@ export function AdminDashboard() {
   const createAdminUser = async () => {
     if (!newUserDraft.email.trim() || !newUserDraft.name.trim()) {
       setUserCreateMessage("Email and name are required.");
+      setUserCreateMessageType("error");
+      return;
+    }
+    if (!EMAIL_PATTERN.test(newUserDraft.email.trim())) {
+      setUserCreateMessage("Enter a valid email address.");
       setUserCreateMessageType("error");
       return;
     }
@@ -956,7 +995,7 @@ export function AdminDashboard() {
       });
 
       setAdminUsers((current) => [response.user, ...current]);
-      setUserRoleDrafts((current) => ({ ...current, [response.user.id]: normalizeRoleOption(response.user.role) }));
+      setUserRoleDrafts((current) => ({ ...current, [response.user.id]: response.user.role }));
       setUserMinistryDrafts((current) => ({ ...current, [response.user.id]: response.user.ministryId ?? "" }));
       setNewUserDraft({
         email: "",
@@ -965,24 +1004,16 @@ export function AdminDashboard() {
         ministryId: "",
         temporaryPassword: "",
       });
-      setUserCreateMessage(
-        `User created successfully. Temporary password: ${response.temporaryPassword}`,
-      );
+      setCreatedCredentials({ email: response.user.email, password: response.temporaryPassword });
+      setUserCreateMessage("User created successfully.");
       setUserCreateMessageType("success");
       toast.success("User created");
     } catch (error) {
       console.warn("Failed to create admin user");
-      const apiMessage =
-        typeof error === "object" &&
-        error !== null &&
-        "response" in error &&
-        typeof (error as { response?: { data?: { error?: { message?: string } } } }).response?.data?.error?.message === "string"
-          ? (error as { response?: { data?: { error?: { message?: string } } } }).response?.data?.error?.message
-          : null;
-
-      setUserCreateMessage(apiMessage ?? "Unable to create user right now.");
+      const message = apiErrorMessage(error, "Unable to create user right now.");
+      setUserCreateMessage(message);
       setUserCreateMessageType("error");
-      toast.error("Something went wrong. Please try again.");
+      toast.error(message);
     } finally {
       setCreatingUser(false);
     }
@@ -996,10 +1027,8 @@ export function AdminDashboard() {
       return;
     }
 
-    if (normalizeRoleOption(currentUser.role) === nextRole) {
-      setUserCreateMessage("Selected role is already up to date.");
-      setUserCreateMessageType("success");
-      toast.success("Role updated");
+    if (currentUser.role === nextRole) {
+      toast.info("Role is already up to date.");
       return;
     }
 
@@ -1013,14 +1042,17 @@ export function AdminDashboard() {
       });
 
       setAdminUsers((current) => current.map((user) => (user.id === userId ? response.user : user)));
-      setUserRoleDrafts((current) => ({ ...current, [userId]: normalizeRoleOption(response.user.role) }));
+      setUserRoleDrafts((current) => ({ ...current, [userId]: response.user.role }));
       setUserCreateMessage(`Role updated successfully for ${response.user.email}.`);
       setUserCreateMessageType("success");
+      toast.success("Role updated");
     } catch (error) {
       console.warn("Failed to update user role");
-      setUserCreateMessage("Unable to update role right now.");
+      const message = apiErrorMessage(error, "Unable to update role right now.");
+      setUserCreateMessage(message);
       setUserCreateMessageType("error");
-      toast.error("Something went wrong. Please try again.");
+      toast.error(message);
+      setUserRoleDrafts((current) => ({ ...current, [userId]: currentUser.role }));
     } finally {
       setSavingUserRoleId(null);
     }
@@ -1034,9 +1066,7 @@ export function AdminDashboard() {
 
     const nextMinistryId = userMinistryDrafts[userId] || null;
     if ((currentUser.ministryId ?? null) === nextMinistryId) {
-      setUserCreateMessage("Selected ministry is already up to date.");
-      setUserCreateMessageType("success");
-      toast.success("Ministry updated");
+      toast.info("Ministry is already up to date.");
       return;
     }
 
@@ -1055,17 +1085,10 @@ export function AdminDashboard() {
       setUserCreateMessageType("success");
     } catch (error) {
       console.warn("Failed to update user ministry");
-      const apiMessage =
-        typeof error === "object" &&
-        error !== null &&
-        "response" in error &&
-        typeof (error as { response?: { data?: { error?: { message?: string } } } }).response?.data?.error?.message === "string"
-          ? (error as { response?: { data?: { error?: { message?: string } } } }).response?.data?.error?.message
-          : null;
-
-      setUserCreateMessage(apiMessage ?? "Unable to update ministry right now.");
+      const message = apiErrorMessage(error, "Unable to update ministry right now.");
+      setUserCreateMessage(message);
       setUserCreateMessageType("error");
-      toast.error("Something went wrong. Please try again.");
+      toast.error(message);
     } finally {
       setSavingUserMinistryId(null);
     }
@@ -1112,33 +1135,26 @@ export function AdminDashboard() {
       closeDeleteUserModal();
     } catch (error) {
       console.warn("Failed to delete user");
-      const apiMessage =
-        typeof error === "object" &&
-        error !== null &&
-        "response" in error &&
-        typeof (error as { response?: { data?: { error?: { message?: string } } } }).response?.data?.error?.message === "string"
-          ? (error as { response?: { data?: { error?: { message?: string } } } }).response?.data?.error?.message
-          : null;
-
-      setUserDeleteMessage(apiMessage ?? "Unable to delete user right now.");
+      const message = apiErrorMessage(error, "Unable to delete user right now.");
+      setUserDeleteMessage(message);
       setUserDeleteMessageType("error");
-      toast.error("Something went wrong. Please try again.");
+      toast.error(message);
     } finally {
       setDeletingUserId(null);
     }
   };
 
   const statusStyles: Record<LiveVenue["status"], string> = {
-    ACTIVE: "bg-emerald-50 text-emerald-700 border-emerald-200",
-    INACTIVE: "bg-rose-50 text-rose-700 border-rose-200",
-    MAINTENANCE: "bg-blue-50 text-blue-700 border-blue-200",
+    ACTIVE: "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-300 dark:border-emerald-500/20",
+    INACTIVE: "bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-500/10 dark:text-rose-300 dark:border-rose-500/20",
+    MAINTENANCE: "bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-500/10 dark:text-blue-300 dark:border-blue-500/20",
   };
 
   const roleStyles: Record<LiveUserRow["role"], string> = {
     REQUESTER: "bg-zinc-100 text-zinc-700 border-zinc-200 dark:bg-zinc-800 dark:text-zinc-300 dark:border-zinc-700",
-    PARISH_SECRETARY: "bg-emerald-50 text-emerald-700 border-emerald-200",
-    PARISH_PRIEST: "bg-blue-50 text-blue-700 border-blue-200",
-    ADMIN: "bg-purple-50 text-purple-700 border-purple-200",
+    PARISH_SECRETARY: "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-300 dark:border-emerald-500/20",
+    PARISH_PRIEST: "bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-500/10 dark:text-blue-300 dark:border-blue-500/20",
+    ADMIN: "bg-purple-50 text-purple-700 border-purple-200 dark:bg-purple-500/10 dark:text-purple-300 dark:border-purple-500/20",
   };
 
   return (
@@ -1148,8 +1164,15 @@ export function AdminDashboard() {
       </div>
 
       {analyticsError && (
-        <div className="mb-8 rounded-2xl border border-red-200 dark:border-red-500/20 bg-red-50 dark:bg-red-500/10 px-5 py-4 text-sm text-red-700 dark:text-red-400">
-          {analyticsError}
+        <div role="alert" className="mb-8 flex items-center justify-between gap-4 rounded-2xl border border-red-200 dark:border-red-500/20 bg-red-50 dark:bg-red-500/10 px-5 py-4 text-sm text-red-700 dark:text-red-400">
+          <span>{analyticsError}</span>
+          <button
+            type="button"
+            onClick={() => setReloadKey((current) => current + 1)}
+            className="shrink-0 rounded-lg border border-red-300 px-3 py-1.5 text-xs font-semibold hover:bg-red-100 dark:border-red-500/30 dark:hover:bg-red-500/20"
+          >
+            Retry
+          </button>
         </div>
       )}
 
@@ -1177,9 +1200,9 @@ export function AdminDashboard() {
                 const SignalIcon = Icon as typeof CheckCircle2;
                 return (
                   <div key={String(label)} className="rounded-2xl border border-white/70 bg-white/85 p-3 shadow-sm dark:border-zinc-800 dark:bg-zinc-950/70">
-                    <SignalIcon className={`h-4 w-4 ${tone}`} />
-                    <p className="mt-2 text-[9px] font-black uppercase tracking-wider text-zinc-400 dark:text-zinc-500">{label}</p>
-                    <p className="mt-0.5 text-lg font-black text-zinc-900 dark:text-zinc-100">{value}</p>
+                    <SignalIcon className={`h-4 w-4 ${String(tone)}`} />
+                    <p className="mt-2 text-[9px] font-black uppercase tracking-wider text-zinc-400 dark:text-zinc-500">{String(label)}</p>
+                    <p className="mt-0.5 text-lg font-black text-zinc-900 dark:text-zinc-100">{String(value)}</p>
                   </div>
                 );
               })}
@@ -1517,7 +1540,7 @@ export function AdminDashboard() {
 
           {usersTab === "activity" ? (
             <div className="overflow-x-auto">
-              <table className="w-full">
+              <table className="w-full min-w-[720px]">
                 <thead className="border-b border-zinc-200 bg-zinc-50/70 dark:border-zinc-800 dark:bg-zinc-900/40">
                   <tr>
                     <th className="px-5 py-3 text-left text-[10px] font-black uppercase tracking-wider text-zinc-400 dark:text-zinc-500">User</th>
@@ -1536,15 +1559,7 @@ export function AdminDashboard() {
                         <td className="px-5 py-4 text-sm text-zinc-600 dark:text-zinc-300">{user.email}</td>
                         <td className="px-5 py-4">
                           <span
-                            className={`inline-flex items-center px-4 py-1.5 text-xs font-bold rounded-full border ${
-                              user.role === "ADMIN"
-                                ? "bg-purple-50 text-purple-700 border-purple-200"
-                                : user.role === "PARISH_PRIEST"
-                                ? "bg-blue-50 text-blue-700 border-blue-200"
-                                : user.role === "PARISH_SECRETARY"
-                                ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                                : "bg-zinc-100 text-zinc-700 border-zinc-200 dark:bg-zinc-800 dark:text-zinc-300 dark:border-zinc-700"
-                            }`}
+                            className={`inline-flex items-center px-4 py-1.5 text-xs font-bold rounded-full border ${roleStyles[user.role]}`}
                           >
                             {formatRole(user.role)}
                           </span>
@@ -1572,8 +1587,10 @@ export function AdminDashboard() {
                 </div>
                 <div className="grid gap-4 lg:grid-cols-6">
                 <div className="lg:col-span-2">
-                  <label className="mb-2 block text-sm font-semibold text-zinc-700 dark:text-zinc-300">Email</label>
+                  <label htmlFor="new-user-email" className="mb-2 block text-sm font-semibold text-zinc-700 dark:text-zinc-300">Email</label>
                   <input
+                    id="new-user-email"
+                    type="email"
                     value={newUserDraft.email}
                     onChange={(e) => setNewUserDraft((current) => ({ ...current, email: e.target.value }))}
                     className="w-full rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 px-4 py-3 text-zinc-900 dark:text-zinc-100 focus:border-[#0F3B8C] focus:outline-none focus:ring-2 focus:ring-[#0F3B8C]/30"
@@ -1582,8 +1599,9 @@ export function AdminDashboard() {
                 </div>
 
                 <div className="lg:col-span-2">
-                  <label className="mb-2 block text-sm font-semibold text-zinc-700 dark:text-zinc-300">Full Name</label>
+                  <label htmlFor="new-user-name" className="mb-2 block text-sm font-semibold text-zinc-700 dark:text-zinc-300">Full Name</label>
                   <input
+                    id="new-user-name"
                     value={newUserDraft.name}
                     onChange={(e) => setNewUserDraft((current) => ({ ...current, name: e.target.value }))}
                     className="w-full rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 px-4 py-3 text-zinc-900 dark:text-zinc-100 focus:border-[#0F3B8C] focus:outline-none focus:ring-2 focus:ring-[#0F3B8C]/30"
@@ -1592,21 +1610,24 @@ export function AdminDashboard() {
                 </div>
 
                 <div className="lg:col-span-1">
-                  <label className="mb-2 block text-sm font-semibold text-zinc-700 dark:text-zinc-300">Role</label>
+                  <label htmlFor="new-user-role" className="mb-2 block text-sm font-semibold text-zinc-700 dark:text-zinc-300">Role</label>
                   <select
+                    id="new-user-role"
                     value={newUserDraft.role}
                     onChange={(e) => setNewUserDraft((current) => ({ ...current, role: e.target.value as UserRoleOption }))}
                     className="w-full rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 px-4 py-3 text-zinc-900 dark:text-zinc-100 focus:border-[#0F3B8C] focus:outline-none focus:ring-2 focus:ring-[#0F3B8C]/30"
                   >
                     <option value="REQUESTER">Requester</option>
                     <option value="PARISH_SECRETARY">Parish Secretary</option>
+                    <option value="PARISH_PRIEST">Parish Priest</option>
                     <option value="ADMIN">Administrator</option>
                   </select>
                 </div>
 
                 <div className="lg:col-span-1">
-                  <label className="mb-2 block text-sm font-semibold text-zinc-700 dark:text-zinc-300">Ministry</label>
+                  <label htmlFor="new-user-ministry" className="mb-2 block text-sm font-semibold text-zinc-700 dark:text-zinc-300">Ministry</label>
                   <select
+                    id="new-user-ministry"
                     value={newUserDraft.ministryId}
                     onChange={(e) => setNewUserDraft((current) => ({ ...current, ministryId: e.target.value }))}
                     className="w-full rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 px-4 py-3 text-zinc-900 dark:text-zinc-100 focus:border-[#0F3B8C] focus:outline-none focus:ring-2 focus:ring-[#0F3B8C]/30"
@@ -1621,8 +1642,9 @@ export function AdminDashboard() {
                 </div>
 
                 <div className="lg:col-span-2">
-                  <label className="mb-2 block text-sm font-semibold text-zinc-700 dark:text-zinc-300">Temporary Password</label>
+                  <label htmlFor="new-user-temp-password" className="mb-2 block text-sm font-semibold text-zinc-700 dark:text-zinc-300">Temporary Password</label>
                   <input
+                    id="new-user-temp-password"
                     value={newUserDraft.temporaryPassword}
                     onChange={(e) => setNewUserDraft((current) => ({ ...current, temporaryPassword: e.target.value }))}
                     className="w-full rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 px-4 py-3 text-zinc-900 dark:text-zinc-100 focus:border-[#0F3B8C] focus:outline-none focus:ring-2 focus:ring-[#0F3B8C]/30"
@@ -1643,6 +1665,35 @@ export function AdminDashboard() {
                 </div>
                 </div>
               </div>
+
+              {createdCredentials && (
+                <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-200" role="status">
+                  <p className="font-semibold">Temporary password for {createdCredentials.email}</p>
+                  <p className="mt-1 text-xs">Share it securely. It is shown only until you dismiss this panel.</p>
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                    <code className="rounded bg-white px-2 py-1 font-mono text-sm text-zinc-900 dark:bg-zinc-900 dark:text-zinc-100">{createdCredentials.password}</code>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard.writeText(createdCredentials.password).then(
+                          () => toast.success("Password copied"),
+                          () => toast.error("Unable to copy. Select and copy it manually."),
+                        );
+                      }}
+                      className="rounded-lg border border-amber-300 px-3 py-1 text-xs font-semibold hover:bg-amber-100 dark:border-amber-500/30 dark:hover:bg-amber-500/20"
+                    >
+                      Copy
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCreatedCredentials(null)}
+                      className="rounded-lg border border-amber-300 px-3 py-1 text-xs font-semibold hover:bg-amber-100 dark:border-amber-500/30 dark:hover:bg-amber-500/20"
+                    >
+                      Dismiss
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {userCreateMessage && (
                 <div
@@ -1685,7 +1736,7 @@ export function AdminDashboard() {
                 </div>
 
                 <div className="overflow-x-auto rounded-2xl border border-zinc-200 dark:border-zinc-800">
-                  <table className="w-full">
+                  <table className="w-full min-w-[720px]">
                     <thead className="sticky top-0 z-10 bg-zinc-50 dark:bg-zinc-900/60 border-b border-zinc-200 dark:border-zinc-800">
                       <tr>
                         <th className="px-5 py-4 text-left text-xs font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">Name</th>
@@ -1708,12 +1759,14 @@ export function AdminDashboard() {
                           </td>
                           <td className="px-5 py-4">
                             <select
+                              aria-label={`New role for ${user.name}`}
                               value={userRoleDrafts[user.id] ?? user.role}
                               onChange={(e) => setUserRoleDrafts((current) => ({ ...current, [user.id]: e.target.value as UserRoleOption }))}
                               className="w-full rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-zinc-100 focus:border-[#0F3B8C] focus:outline-none focus:ring-2 focus:ring-[#0F3B8C]/30"
                             >
                               <option value="REQUESTER">Requester</option>
                               <option value="PARISH_SECRETARY">Parish Secretary</option>
+                              <option value="PARISH_PRIEST">Parish Priest</option>
                               <option value="ADMIN">Administrator</option>
                             </select>
                           </td>
@@ -1721,6 +1774,7 @@ export function AdminDashboard() {
                             {user.role === "REQUESTER" ? (
                               <div className="flex min-w-[260px] items-center gap-2">
                                 <select
+                                  aria-label={`Ministry for ${user.name}`}
                                   value={userMinistryDrafts[user.id] ?? user.ministryId ?? ""}
                                   onChange={(e) => setUserMinistryDrafts((current) => ({ ...current, [user.id]: e.target.value }))}
                                   className="w-full rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-zinc-100 focus:border-[#0F3B8C] focus:outline-none focus:ring-2 focus:ring-[#0F3B8C]/30"
@@ -1793,7 +1847,7 @@ export function AdminDashboard() {
       </div>
 
       {deleteTargetUser && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4">
+        <div role="dialog" aria-modal="true" aria-label="Delete user" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4">
           <div className="w-full max-w-lg rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 shadow-2xl shadow-slate-900/20">
             <div className="flex items-center justify-between border-b border-zinc-200 dark:border-zinc-800 px-6 py-4">
               <div>
@@ -1802,6 +1856,7 @@ export function AdminDashboard() {
               </div>
               <button
                 type="button"
+                aria-label="Close"
                 onClick={closeDeleteUserModal}
                 className="rounded-lg p-2 text-zinc-500 dark:text-zinc-400 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
               >
@@ -1852,14 +1907,14 @@ export function AdminDashboard() {
       )}
 
       {selectedEventReport && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm">
+        <div role="dialog" aria-modal="true" aria-label="Post-event report" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm">
           <div className="w-full max-w-2xl rounded-2xl border border-zinc-200 bg-white shadow-2xl dark:border-zinc-800 dark:bg-zinc-950">
             <div className="flex items-start justify-between gap-4 border-b border-zinc-200 px-6 py-4 dark:border-zinc-800">
               <div>
                 <h2 className="text-lg font-black text-zinc-900 dark:text-zinc-100">{selectedEventReport.request?.eventName ?? selectedEventReport.request?.purpose ?? "Post-Event Report"}</h2>
                 <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">{selectedEventReport.request?.venue?.name ?? "Venue"} • Submitted {new Date(selectedEventReport.submittedAt).toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })}</p>
               </div>
-              <button type="button" onClick={() => setSelectedEventReport(null)} className="rounded-lg p-2 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"><X className="h-4 w-4" /></button>
+              <button type="button" aria-label="Close" onClick={() => setSelectedEventReport(null)} className="rounded-lg p-2 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"><X className="h-4 w-4" /></button>
             </div>
             <div className="p-6">
               <div className="max-h-[60vh] overflow-y-auto whitespace-pre-wrap rounded-xl border border-zinc-200 bg-zinc-50 p-4 text-sm leading-relaxed text-zinc-700 dark:border-zinc-800 dark:bg-zinc-900/60 dark:text-zinc-300">{selectedEventReport.report}</div>
@@ -1989,7 +2044,7 @@ export function AdminDashboard() {
       </div>
 
       {selectedVenue && isVenueModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4">
+        <div role="dialog" aria-modal="true" aria-label="Edit venue" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4">
           <div className="w-full max-w-2xl rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 shadow-2xl shadow-slate-900/20">
             <div className="flex items-center justify-between border-b border-zinc-200 dark:border-zinc-800 px-6 py-4">
               <div>
@@ -1998,6 +2053,7 @@ export function AdminDashboard() {
               </div>
               <button
                 type="button"
+                aria-label="Close"
                 onClick={closeVenueModal}
                 className="rounded-lg p-2 text-zinc-500 dark:text-zinc-400 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
               >
@@ -2015,8 +2071,9 @@ export function AdminDashboard() {
 
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="mb-2 block text-sm font-semibold text-zinc-700 dark:text-zinc-300">Venue Name</label>
+                  <label htmlFor="edit-venue-name" className="mb-2 block text-sm font-semibold text-zinc-700 dark:text-zinc-300">Venue Name</label>
                   <input
+                    id="edit-venue-name"
                     value={venueDraft.name}
                     onChange={(e) => setVenueDraft((current) => ({ ...current, name: e.target.value }))}
                     className="w-full rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 px-4 py-3 text-zinc-900 dark:text-zinc-100 focus:border-[#0F3B8C] focus:outline-none focus:ring-2 focus:ring-[#0F3B8C]/30"
@@ -2024,8 +2081,9 @@ export function AdminDashboard() {
                 </div>
 
                 <div>
-                  <label className="mb-2 block text-sm font-semibold text-zinc-700 dark:text-zinc-300">Capacity</label>
+                  <label htmlFor="edit-venue-capacity" className="mb-2 block text-sm font-semibold text-zinc-700 dark:text-zinc-300">Capacity</label>
                   <input
+                    id="edit-venue-capacity"
                     type="number"
                     min={1}
                     value={venueDraft.capacity}
@@ -2035,8 +2093,9 @@ export function AdminDashboard() {
                 </div>
 
                 <div className="col-span-2">
-                  <label className="mb-2 block text-sm font-semibold text-zinc-700 dark:text-zinc-300">Description</label>
+                  <label htmlFor="edit-venue-description" className="mb-2 block text-sm font-semibold text-zinc-700 dark:text-zinc-300">Description</label>
                   <textarea
+                    id="edit-venue-description"
                     rows={4}
                     value={venueDraft.description}
                     onChange={(e) => setVenueDraft((current) => ({ ...current, description: e.target.value }))}
@@ -2045,8 +2104,9 @@ export function AdminDashboard() {
                 </div>
 
                 <div>
-                  <label className="mb-2 block text-sm font-semibold text-zinc-700 dark:text-zinc-300">Status</label>
+                  <label htmlFor="edit-venue-status" className="mb-2 block text-sm font-semibold text-zinc-700 dark:text-zinc-300">Status</label>
                   <select
+                    id="edit-venue-status"
                     value={venueDraft.status}
                     onChange={(e) => setVenueDraft((current) => ({ ...current, status: e.target.value as LiveVenue["status"] }))}
                     className="w-full rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 px-4 py-3 text-zinc-900 dark:text-zinc-100 focus:border-[#0F3B8C] focus:outline-none focus:ring-2 focus:ring-[#0F3B8C]/30"
@@ -2095,7 +2155,7 @@ export function AdminDashboard() {
       )}
 
       {isCreateVenueModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4">
+        <div role="dialog" aria-modal="true" aria-label="Add venue" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4">
           <div className="w-full max-w-2xl rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 shadow-2xl shadow-slate-900/20">
             <div className="flex items-center justify-between border-b border-zinc-200 dark:border-zinc-800 px-6 py-4">
               <div>
@@ -2104,6 +2164,7 @@ export function AdminDashboard() {
               </div>
               <button
                 type="button"
+                aria-label="Close"
                 onClick={closeCreateVenueModal}
                 className="rounded-lg p-2 text-zinc-500 dark:text-zinc-400 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
               >
@@ -2114,8 +2175,9 @@ export function AdminDashboard() {
             <div className="space-y-4 p-6">
               <div className="grid grid-cols-2 gap-4">
                 <div className="col-span-2">
-                  <label className="mb-2 block text-sm font-semibold text-zinc-700 dark:text-zinc-300">Venue Name</label>
+                  <label htmlFor="new-venue-name" className="mb-2 block text-sm font-semibold text-zinc-700 dark:text-zinc-300">Venue Name</label>
                   <input
+                    id="new-venue-name"
                     value={newVenueDraft.name}
                     onChange={(e) => setNewVenueDraft((current) => ({ ...current, name: e.target.value }))}
                     className="w-full rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 px-4 py-3 text-zinc-900 dark:text-zinc-100 focus:border-[#00A859] focus:outline-none focus:ring-2 focus:ring-[#00A859]/30"
@@ -2124,8 +2186,9 @@ export function AdminDashboard() {
                 </div>
 
                 <div className="col-span-2">
-                  <label className="mb-2 block text-sm font-semibold text-zinc-700 dark:text-zinc-300">Description</label>
+                  <label htmlFor="new-venue-description" className="mb-2 block text-sm font-semibold text-zinc-700 dark:text-zinc-300">Description</label>
                   <textarea
+                    id="new-venue-description"
                     rows={4}
                     value={newVenueDraft.description}
                     onChange={(e) => setNewVenueDraft((current) => ({ ...current, description: e.target.value }))}
@@ -2135,8 +2198,9 @@ export function AdminDashboard() {
                 </div>
 
                 <div>
-                  <label className="mb-2 block text-sm font-semibold text-zinc-700 dark:text-zinc-300">Capacity</label>
+                  <label htmlFor="new-venue-capacity" className="mb-2 block text-sm font-semibold text-zinc-700 dark:text-zinc-300">Capacity</label>
                   <input
+                    id="new-venue-capacity"
                     type="number"
                     min={1}
                     value={newVenueDraft.capacity}
@@ -2147,8 +2211,9 @@ export function AdminDashboard() {
                 </div>
 
                 <div>
-                  <label className="mb-2 block text-sm font-semibold text-zinc-700 dark:text-zinc-300">Status</label>
+                  <label htmlFor="new-venue-status" className="mb-2 block text-sm font-semibold text-zinc-700 dark:text-zinc-300">Status</label>
                   <select
+                    id="new-venue-status"
                     value={newVenueDraft.status}
                     onChange={(e) => setNewVenueDraft((current) => ({ ...current, status: e.target.value as LiveVenue["status"] }))}
                     className="w-full rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 px-4 py-3 text-zinc-900 dark:text-zinc-100 focus:border-[#00A859] focus:outline-none focus:ring-2 focus:ring-[#00A859]/30"
@@ -2197,7 +2262,7 @@ export function AdminDashboard() {
       )}
 
       {deleteVenueTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4">
+        <div role="dialog" aria-modal="true" aria-label="Delete venue" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4">
           <div className="w-full max-w-lg rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 shadow-2xl shadow-slate-900/20">
             <div className="flex items-center justify-between border-b border-zinc-200 dark:border-zinc-800 px-6 py-4">
               <div>
@@ -2206,6 +2271,7 @@ export function AdminDashboard() {
               </div>
               <button
                 type="button"
+                aria-label="Close"
                 onClick={closeDeleteVenueModal}
                 className="rounded-lg p-2 text-zinc-500 dark:text-zinc-400 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
               >
@@ -2219,8 +2285,9 @@ export function AdminDashboard() {
               </div>
 
               <div>
-                <label className="mb-2 block text-sm font-semibold text-zinc-700 dark:text-zinc-300">Your Password</label>
+                <label htmlFor="delete-venue-password" className="mb-2 block text-sm font-semibold text-zinc-700 dark:text-zinc-300">Your Password</label>
                 <input
+                    id="delete-venue-password"
                   type="password"
                   value={deleteVenuePassword}
                   onChange={(e) => setDeleteVenuePassword(e.target.value)}

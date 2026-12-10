@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router";
 import { toast } from "sonner";
-import { Plus, Clock, CheckCircle2, XCircle, FileEdit, Bell, Search, CalendarDays, CalendarX, Sparkles, FileText, X } from "lucide-react";
+import { Plus, Clock, CheckCircle2, XCircle, FileEdit, Bell, Search, CalendarDays, CalendarX, Sparkles, FileText, Ban } from "lucide-react";
 import api from "../../lib/api";
 import { formatRequestId } from "../../lib/requestId";
+import { statusBadgeClass } from "../../lib/status";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../components/ui/dialog";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "../components/ui/alert-dialog";
 import { AnimatedNumber, EmptyState, FadeIn, PageHeader, SkeletonRows } from "../components/ui/page";
 
 interface Request {
@@ -12,7 +15,8 @@ interface Request {
   date: string;
   time: string;
   purpose: string;
-  status: "Approved" | "Rejected" | "Pending" | "Draft" | "Under Review";
+  status: "Approved" | "Rejected" | "Pending" | "Draft" | "Under Review" | "Revision Requested";
+  apiStatus: string;
   submittedDate: string;
   startDateTime: string;
   endDateTime: string;
@@ -61,6 +65,7 @@ type ApiRequest = {
   approvalActions?: Array<{
     remarks?: string | null;
     createdAt: string;
+    action?: string;
     approver?: {
       id: string;
       name: string;
@@ -111,6 +116,8 @@ function getRequesterDssTag(request: Request) {
       return { label: "Review the comment before resubmitting", className: "bg-red-50 text-red-700 border-red-200 dark:bg-red-500/10 dark:text-red-300 dark:border-red-500/20" };
     case "Under Review":
       return { label: "Approver is reviewing this now", className: "bg-[#0F3B8C]/10 text-[#0F3B8C] border-[#0F3B8C]/20 dark:text-blue-300" };
+    case "Revision Requested":
+      return { label: "Revision requested — edit and resubmit", className: statusBadgeClass("REVISION_REQUESTED") };
     case "Pending":
       return pendingDays !== null && pendingDays > 2
         ? { label: `Pending for ${pendingDays} days — you may follow up`, className: "bg-[#B45309]/10 text-[#92400E] border-[#B45309]/25 dark:text-amber-300" }
@@ -132,7 +139,7 @@ function mapStatus(status: string): Request["status"] {
     case "PRIEST_REVIEW":
       return "Under Review";
     case "REVISION_REQUESTED":
-      return "Pending";
+      return "Revision Requested";
     case "PENDING":
     default:
       return "Pending";
@@ -153,7 +160,9 @@ async function fetchLiveRequests() {
       ? formatDateTime(request.updatedAt)
       : undefined;
 
-    const latestApprovalAction = [...(request.approvalActions ?? [])].reverse().find((action) => action.approver);
+    // Actions arrive oldest-first; sort defensively so "latest" is really the newest.
+    const actionsNewestFirst = [...(request.approvalActions ?? [])].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    const latestApprovalAction = actionsNewestFirst.find((action) => action.approver);
 
     return {
       id: request.id,
@@ -162,6 +171,7 @@ async function fetchLiveRequests() {
       time: formatTimeRange(request.startDateTime, request.endDateTime),
       purpose: request.purpose || request.eventName,
       status,
+      apiStatus: request.status,
       submittedDate,
       startDateTime: request.startDateTime,
       endDateTime: request.endDateTime,
@@ -171,7 +181,7 @@ async function fetchLiveRequests() {
         underReview,
         completed,
       },
-      approverRemarks: [...(request.approvalActions ?? [])].reverse().find((action) => Boolean(action.remarks))?.remarks ?? undefined,
+      approverRemarks: actionsNewestFirst.find((action) => Boolean(action.remarks))?.remarks ?? undefined,
       approvedById: latestApprovalAction?.approver?.id ?? null,
       approvedByName: latestApprovalAction?.approver?.name ?? null,
     } satisfies Request;
@@ -194,6 +204,25 @@ export function RequesterDashboard() {
   const [reportText, setReportText] = useState("");
   const [isSubmittingReport, setIsSubmittingReport] = useState(false);
   const notificationRef = useRef<HTMLDivElement | null>(null);
+  const [cancelTarget, setCancelTarget] = useState<Request | null>(null);
+  const [isCancelling, setIsCancelling] = useState(false);
+
+  const cancelRequest = async () => {
+    if (!cancelTarget) return;
+    setIsCancelling(true);
+    try {
+      await api.patch(`/requests/${cancelTarget.id}/cancel`);
+      toast.success("Request cancelled");
+      setCancelTarget(null);
+      setSelectedRequest(null);
+      setRequests(await fetchLiveRequests());
+    } catch (error) {
+      const message = (error as { response?: { data?: { error?: { message?: string } } } }).response?.data?.error?.message;
+      toast.error(message ?? "Unable to cancel this request.");
+    } finally {
+      setIsCancelling(false);
+    }
+  };
 
   const openReportModal = (request: Request, mode: "file" | "view" | "edit") => {
     setReportRequest(request);
@@ -297,10 +326,7 @@ export function RequesterDashboard() {
           setUnreadCount(response.unreadCount ?? 0);
         }
       } catch {
-        if (isMounted) {
-          setNotifications([]);
-          setUnreadCount(0);
-        }
+        // keep previous notifications on a failed poll
       }
     }
 
@@ -337,23 +363,7 @@ export function RequesterDashboard() {
     } catch {
       setNotifications((current) => current.map((item) => item.id === notification.id ? { ...item, read: false } : item));
       setUnreadCount((current) => current + 1);
-    }
-  };
-
-  const getStatusColor = (status: string) => {
-    switch (status) {
-      case "Approved":
-        return "bg-[#00A859]/10 text-[#00A859] border-[#00A859]/20";
-      case "Rejected":
-        return "bg-red-500/10 text-red-400 border-red-500/20";
-      case "Pending":
-        return "bg-[#B45309]/10 text-[#92400E] dark:text-amber-300 border-[#B45309]/25 dark:border-[#C99700]/20";
-      case "Under Review":
-        return "bg-[#0F3B8C]/20 text-blue-300 border-[#0F3B8C]/30";
-      case "Draft":
-        return "bg-zinc-100 text-zinc-700 border-zinc-200 dark:bg-zinc-800 dark:text-zinc-300 dark:border-zinc-700";
-      default:
-        return "bg-zinc-800 text-zinc-300 border-zinc-300 dark:border-zinc-700";
+      toast.error("Unable to mark notification as read.");
     }
   };
 
@@ -365,6 +375,7 @@ export function RequesterDashboard() {
         return <XCircle className="w-3.5 h-3.5" />;
       case "Pending":
       case "Under Review":
+      case "Revision Requested":
         return <Clock className="w-3.5 h-3.5" />;
       case "Draft":
         return <FileEdit className="w-3.5 h-3.5" />;
@@ -376,18 +387,17 @@ export function RequesterDashboard() {
   const hasRequests = requests.length > 0;
   const stats = {
     all: requests.length,
-    pending: requests.filter((request) => request.status === "Pending" || request.status === "Under Review").length,
+    pending: requests.filter((request) => request.status === "Pending" || request.status === "Under Review" || request.status === "Revision Requested").length,
     approved: requests.filter((request) => request.status === "Approved").length,
     rejected: requests.filter((request) => request.status === "Rejected").length,
     draft: requests.filter((request) => request.status === "Draft").length,
-    completed: requests.filter((request) => request.status === "Approved" || request.status === "Rejected").length,
   };
   const filteredRequests = requests.filter((request) => {
     const matchesSearch = [formatRequestId(request.id), request.venue, request.date, request.time, request.purpose, request.status]
       .join(" ")
       .toLowerCase()
       .includes(searchTerm.toLowerCase());
-    const matchesStatus = statusFilter === "All" || request.status === statusFilter || (statusFilter === "Completed" && (request.status === "Approved" || request.status === "Rejected"));
+    const matchesStatus = statusFilter === "All" || request.status === statusFilter;
 
     return matchesSearch && matchesStatus;
   });
@@ -407,6 +417,8 @@ export function RequesterDashboard() {
     ? "You should prepare for the event now that the venue is reserved. Confirm attendance, setup needs, and arrival time before the event date."
     : detailRequest?.status === "Rejected"
       ? `This request was rejected. You should review the comment${detailRequest.approverRemarks ? `: "${detailRequest.approverRemarks}"` : " and clarify the missing requirement before resubmitting"}.`
+      : detailRequest?.status === "Revision Requested"
+        ? `The approver asked for changes${detailRequest.approverRemarks ? `: "${detailRequest.approverRemarks}"` : ""}. Edit your request and resubmit it.`
       : detailRequest?.status === "Draft"
         ? "This draft has not been submitted yet. Continue editing it, complete the required fields, then submit it for review."
       : detailRequest?.status === "Under Review"
@@ -416,6 +428,8 @@ export function RequesterDashboard() {
           : "Select a request to see what you should do next.";
   const detailDssSuggestion = detailRequest?.status === "Approved"
     ? "Checklist: confirm attendance count, arrange setup with facilities, and keep your approval record ready."
+    : detailRequest?.status === "Revision Requested"
+      ? "Address the approver's remarks directly, then resubmit. You can also cancel the request."
     : detailRequest?.status === "Rejected"
       ? "If you resubmit, address the approver comment directly in your purpose or signed letter."
       : detailRequest?.status === "Draft"
@@ -440,6 +454,8 @@ export function RequesterDashboard() {
           </Link>
           <button
             onClick={() => setShowNotifications(!showNotifications)}
+            aria-label="Notifications"
+            aria-expanded={showNotifications}
             className="relative p-3 rounded-xl border border-zinc-200 bg-white text-zinc-600 shadow-sm transition-colors duration-150 hover:border-[#0F3B8C]/40 hover:bg-[#0F3B8C]/5 hover:text-[#0F3B8C] dark:border-zinc-800 dark:bg-zinc-950/60 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
           >
             <Bell className="w-4 h-4" />
@@ -492,14 +508,13 @@ export function RequesterDashboard() {
         )}
       />
 
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-6">
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
         {[
           ["All", "All", stats.all, "text-[#00A859]"],
           ["Draft", "Draft", stats.draft, "text-zinc-500 dark:text-zinc-300"],
           ["Pending", "Pending", stats.pending, "text-[#92400E] dark:text-amber-300"],
           ["Approved", "Approved", stats.approved, "text-[#00A859]"],
           ["Rejected", "Rejected", stats.rejected, "text-red-500"],
-          ["Completed", "Completed", stats.completed, "text-blue-500"],
         ].map(([tab, label, value, color]) => (
           <button
             key={tab}
@@ -545,7 +560,7 @@ export function RequesterDashboard() {
               />
             </div>
             <div className="flex flex-wrap gap-2">
-              {["All", "Draft", "Pending", "Under Review", "Approved", "Rejected", "Completed"].map((tab) => (
+              {["All", "Draft", "Pending", "Under Review", "Revision Requested", "Approved", "Rejected"].map((tab) => (
                 <button
                   key={tab}
                   onClick={() => setStatusFilter(tab)}
@@ -573,9 +588,12 @@ export function RequesterDashboard() {
                     <h3 className="text-xs font-extrabold truncate text-zinc-900 dark:text-zinc-100">{request.venue}</h3>
                     <p className="text-[11px] truncate text-zinc-500 dark:text-zinc-400">{request.purpose}</p>
                     <p className="flex items-center gap-1.5 text-[10px] text-zinc-400 dark:text-zinc-500"><CalendarDays className="w-3 h-3" /> {request.date} • {request.time}</p>
+                    {request.status === "Revision Requested" && request.approverRemarks && (
+                      <p className="line-clamp-2 text-[10px] font-semibold text-orange-700 dark:text-orange-300">Remarks: {request.approverRemarks}</p>
+                    )}
                   </div>
                   <div className="flex shrink-0 flex-col items-end gap-1.5">
-                    <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-[10px] font-black rounded-full border ${getStatusColor(request.status)}`}>
+                    <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-[10px] font-black rounded-full border ${statusBadgeClass(request.apiStatus)}`}>
                       {getStatusIcon(request.status)}
                       {request.status}
                     </span>
@@ -607,7 +625,7 @@ export function RequesterDashboard() {
                 <div className="pb-3 border-b border-zinc-200 dark:border-zinc-800">
                   <div className="flex justify-between items-start gap-2">
                     <span className="text-[9px] font-mono text-zinc-400 dark:text-zinc-500 font-bold">{formatRequestId(detailRequest.id)}</span>
-                    <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-[10px] font-black rounded-full border ${getStatusColor(detailRequest.status)}`}>
+                    <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-[10px] font-black rounded-full border ${statusBadgeClass(detailRequest.apiStatus)}`}>
                       {getStatusIcon(detailRequest.status)}
                       {detailRequest.status}
                     </span>
@@ -637,6 +655,27 @@ export function RequesterDashboard() {
                     <FileEdit className="h-4 w-4 !text-white" />
                     Continue Editing
                   </Link>
+                )}
+
+                {detailRequest.status === "Revision Requested" && (
+                  <Link
+                    to={`/requester/new-request?draftId=${detailRequest.id}`}
+                    className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#00A859] px-4 py-2.5 text-xs font-black text-white transition-all duration-150 hover:bg-[#009950] hover:text-white active:scale-95 dark:hover:bg-[#00bf65] dark:hover:text-white"
+                  >
+                    <FileEdit className="h-4 w-4 !text-white" />
+                    Edit &amp; resubmit
+                  </Link>
+                )}
+
+                {(detailRequest.status === "Pending" || detailRequest.status === "Revision Requested") && (
+                  <button
+                    type="button"
+                    onClick={() => setCancelTarget(detailRequest)}
+                    className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-red-200 bg-white px-4 py-2.5 text-xs font-black text-red-700 transition-colors hover:bg-red-50 dark:border-red-500/30 dark:bg-transparent dark:text-red-300 dark:hover:bg-red-500/10"
+                  >
+                    <Ban className="h-4 w-4" />
+                    Cancel request
+                  </button>
                 )}
 
                 <div className="grid grid-cols-2 gap-3 text-xs">
@@ -685,52 +724,70 @@ export function RequesterDashboard() {
         </div>
       )}
 
-      {reportRequest && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/80 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-lg rounded-3xl border border-zinc-800 bg-[#121214] p-6 shadow-2xl">
-            <div className="flex items-start justify-between gap-4">
-              <div className="flex gap-3">
-                <div className="rounded-xl bg-[#0F3B8C]/15 p-2"><FileText className="h-5 w-5 text-blue-300" /></div>
-                <div>
-                  <h2 className="text-base font-black text-zinc-100">Post-Event Report</h2>
-                  <p className="text-xs text-zinc-400">{reportRequest.purpose}</p>
-                </div>
+      <Dialog open={reportRequest !== null} onOpenChange={(open) => { if (!open) closeReportModal(); }}>
+        <DialogContent className="max-w-lg rounded-3xl border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-zinc-950">
+          <DialogHeader>
+            <div className="flex gap-3">
+              <div className="rounded-xl bg-[#0F3B8C]/10 p-2 dark:bg-[#0F3B8C]/15"><FileText className="h-5 w-5 text-[#0F3B8C] dark:text-blue-300" /></div>
+              <div className="text-left">
+                <DialogTitle className="text-base font-black text-zinc-900 dark:text-zinc-100">Post-Event Report</DialogTitle>
+                <DialogDescription className="text-xs text-zinc-500 dark:text-zinc-400">{reportRequest?.purpose}</DialogDescription>
               </div>
-              <button type="button" onClick={closeReportModal} className="rounded-lg p-2 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"><X className="h-4 w-4" /></button>
             </div>
+          </DialogHeader>
 
-            <div className="mt-5 rounded-xl border border-[#0F3B8C]/30 bg-[#0F3B8C]/10 p-3 text-xs leading-relaxed text-zinc-400">
-              Describe what happened during the event. Include any damages to the venue or equipment, missing items, incidents, or general observations. This report will be reviewed by the Parish Secretary.
-            </div>
-
-            {reportMode === "view" ? (
-              <div className="mt-4">
-                <div className="max-h-64 overflow-y-auto rounded-xl border border-zinc-800 bg-[#18181b] p-3.5 text-sm leading-relaxed text-zinc-100 whitespace-pre-wrap">{reportRequest.eventReport?.report}</div>
-                <p className="mt-2 text-xs text-zinc-400">Submitted on {reportRequest.eventReport ? formatDateTime(reportRequest.eventReport.submittedAt) : "N/A"}</p>
-              </div>
-            ) : (
-              <div className="mt-4">
-                <textarea
-                  value={reportText}
-                  onChange={(event) => setReportText(event.target.value.slice(0, 2000))}
-                  placeholder="The event went smoothly. However, two plastic chairs were found damaged after the activity. The projector remote is also missing. The venue was cleaned before leaving."
-                  className="h-40 w-full resize-none rounded-xl border border-zinc-800 bg-[#18181b] p-3.5 text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:ring-1 focus:ring-[#0F3B8C]"
-                />
-                <p className="mt-1 text-right text-xs text-zinc-500">{reportText.length} / 2000</p>
-              </div>
-            )}
-
-            <div className="mt-5 flex items-center justify-end gap-3">
-              <button type="button" onClick={closeReportModal} className="rounded-xl border border-zinc-300 bg-white px-4 py-2 text-sm font-semibold text-zinc-700 hover:bg-zinc-100 hover:text-zinc-950 dark:border-zinc-700 dark:bg-transparent dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-zinc-100">Cancel</button>
-              {reportMode === "view" && reportRequest.eventReport && Date.now() - new Date(reportRequest.eventReport.submittedAt).getTime() <= 24 * 60 * 60 * 1000 ? (
-                <button type="button" onClick={() => setReportMode("edit")} className="rounded-xl bg-[#00A859] px-4 py-2 text-sm font-semibold text-white hover:bg-[#009950] hover:text-white dark:hover:bg-[#00bf65] dark:hover:text-white">Edit Report</button>
-              ) : reportMode !== "view" ? (
-                <button type="button" onClick={saveEventReport} disabled={isSubmittingReport || reportText.trim().length < 10} className="rounded-xl bg-[#00A859] px-4 py-2 text-sm font-semibold text-white hover:bg-[#009950] hover:text-white disabled:cursor-not-allowed disabled:opacity-60 dark:hover:bg-[#00bf65] dark:hover:text-white">{isSubmittingReport ? "Submitting..." : "Submit Report"}</button>
-              ) : null}
-            </div>
+          <div className="rounded-xl border border-[#0F3B8C]/30 bg-[#0F3B8C]/5 p-3 text-xs leading-relaxed text-zinc-600 dark:bg-[#0F3B8C]/10 dark:text-zinc-400">
+            Describe what happened during the event. Include any damages to the venue or equipment, missing items, incidents, or general observations. This report will be reviewed by the Parish Secretary.
           </div>
-        </div>
-      )}
+
+          {reportMode === "view" ? (
+            <div>
+              <div className="max-h-64 overflow-y-auto rounded-xl border border-zinc-200 bg-zinc-50 p-3.5 text-sm leading-relaxed text-zinc-900 whitespace-pre-wrap dark:border-zinc-800 dark:bg-[#18181b] dark:text-zinc-100">{reportRequest?.eventReport?.report}</div>
+              <p className="mt-2 text-xs text-zinc-500 dark:text-zinc-400">Submitted on {reportRequest?.eventReport ? formatDateTime(reportRequest.eventReport.submittedAt) : "N/A"}</p>
+            </div>
+          ) : (
+            <div>
+              <textarea
+                aria-label="Post-event report"
+                value={reportText}
+                onChange={(event) => setReportText(event.target.value.slice(0, 2000))}
+                placeholder="Describe how the event went…"
+                className="h-40 w-full resize-none rounded-xl border border-zinc-200 bg-zinc-50 p-3.5 text-sm text-zinc-900 placeholder:text-zinc-400 focus:outline-none focus:ring-1 focus:ring-[#0F3B8C] dark:border-zinc-800 dark:bg-[#18181b] dark:text-zinc-100 dark:placeholder:text-zinc-500"
+              />
+              <p className="mt-1 text-right text-xs text-zinc-500">{reportText.length} / 2000</p>
+            </div>
+          )}
+
+          <DialogFooter className="gap-3">
+            <button type="button" onClick={closeReportModal} className="rounded-xl border border-zinc-300 bg-white px-4 py-2 text-sm font-semibold text-zinc-700 hover:bg-zinc-100 hover:text-zinc-950 dark:border-zinc-700 dark:bg-transparent dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-zinc-100">Cancel</button>
+            {reportMode === "view" && reportRequest?.eventReport && Date.now() - new Date(reportRequest.eventReport.submittedAt).getTime() <= 24 * 60 * 60 * 1000 ? (
+              <button type="button" onClick={() => setReportMode("edit")} className="rounded-xl bg-[#00A859] px-4 py-2 text-sm font-semibold text-white hover:bg-[#009950] hover:text-white dark:hover:bg-[#00bf65] dark:hover:text-white">Edit Report</button>
+            ) : reportMode !== "view" ? (
+              <button type="button" onClick={saveEventReport} disabled={isSubmittingReport || reportText.trim().length < 10} className="rounded-xl bg-[#00A859] px-4 py-2 text-sm font-semibold text-white hover:bg-[#009950] hover:text-white disabled:cursor-not-allowed disabled:opacity-60 dark:hover:bg-[#00bf65] dark:hover:text-white">{isSubmittingReport ? "Submitting..." : "Submit Report"}</button>
+            ) : null}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <AlertDialog open={cancelTarget !== null} onOpenChange={(open) => { if (!open && !isCancelling) setCancelTarget(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Cancel this request?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {cancelTarget ? `${formatRequestId(cancelTarget.id)} (${cancelTarget.venue}) will be withdrawn from review. This cannot be undone.` : ""}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={isCancelling}>Keep request</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={isCancelling}
+              onClick={(event) => { event.preventDefault(); void cancelRequest(); }}
+            >
+              {isCancelling ? "Cancelling..." : "Cancel request"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

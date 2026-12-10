@@ -23,7 +23,9 @@ This backend is already Dockerized, so moving it to Render is mostly a matter of
    - `FRONTEND_URL` = `https://dsr-workflow-automation-frontend.vercel.app`
    - `NODE_ENV` = `production`
 
-   Use the direct database connection string (`db.<project-ref>.supabase.co:5432`) for `DATABASE_URL`.
+   Use the Supabase **Session pooler** connection string for `DATABASE_URL` (Connect → Session pooler), e.g.
+   `postgresql://postgres.<project-ref>:<password>@aws-1-<region>.pooler.supabase.com:5432/postgres`.
+   The direct `db.<project-ref>.supabase.co` host is IPv6-only and Render cannot reach it (`ENETUNREACH`).
    On Vercel, set `VITE_API_URL`, `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` (the publishable/anon key), then redeploy.
 
 ## After deployment

@@ -4,6 +4,7 @@ import { randomUUID } from "crypto";
 const { z } = require("zod") as typeof import("zod");
 import { pool } from "../config/database";
 const { AppError } = require("../middleware/errorHandler") as typeof import("../middleware/errorHandler");
+import { findConflicts, lockVenue } from "../services/requestValidation";
 
 const requestIdParamsSchema = z.object({
 	requestId: z.string().min(1),
@@ -44,9 +45,12 @@ function parseListPagination(query: Request["query"]) {
 
 async function getRequestOrThrow(client: import("pg").PoolClient, requestId: string) {
 	const requestResult = await client.query(
-		`SELECT id, status, "requesterId", "venueId", "ministryId", "currentApproverId", "createdAt", "updatedAt"
-		 FROM "VenueRequest"
-		 WHERE id = $1`,
+		`SELECT vr.id, vr.status, vr."requesterId", vr."venueId", vr."ministryId", vr."currentApproverId",
+			vr."startDateTime", vr."endDateTime", vr."createdAt", vr."updatedAt", m.name AS "ministryName"
+		 FROM "VenueRequest" vr
+		 LEFT JOIN "Ministry" m ON m.id = vr."ministryId"
+		 WHERE vr.id = $1
+		 FOR UPDATE OF vr`,
 		[requestId],
 	);
 
@@ -60,10 +64,27 @@ async function getRequestOrThrow(client: import("pg").PoolClient, requestId: str
 		requesterId: string;
 		venueId: string;
 		ministryId: string;
+		ministryName: string | null;
 		currentApproverId: string | null;
+		startDateTime: Date;
+		endDateTime: Date;
 		createdAt: string;
 		updatedAt: string;
 	};
+}
+
+/** Moves a PENDING request to its next status; 409 if another action got there first. */
+async function transitionFromPending(client: import("pg").PoolClient, requestId: string, nextStatus: string, nextApproverId: string | null) {
+	const updated = await client.query(
+		`UPDATE "VenueRequest"
+		 SET status = $1::"RequestStatus", "currentApproverId" = $2, "updatedAt" = NOW()
+		 WHERE id = $3 AND status = 'PENDING'
+		 RETURNING id`,
+		[nextStatus, nextApproverId, requestId],
+	);
+	if (updated.rows.length === 0) {
+		throw new AppError("Request is no longer PENDING; please refresh and try again", 409);
+	}
 }
 
 async function getUserIdForEmail(client: import("pg").PoolClient, email: string, role: string) {
@@ -257,6 +278,7 @@ export async function approveRequest(req: Request, res: Response, next: NextFunc
 			throw new AppError("Invalid approval payload", 400);
 		}
 
+		await client.query("BEGIN");
 		const requestRecord = await getRequestOrThrow(client, parsedParams.data.requestId);
 		const actorUserId = await getUserIdForEmail(client, req.user.email, req.user.role);
 
@@ -279,12 +301,14 @@ export async function approveRequest(req: Request, res: Response, next: NextFunc
 		nextStatus = "APPROVED";
 		nextApproverId = null;
 
-		await client.query(
-			`UPDATE "VenueRequest"
-			 SET status = $1, "currentApproverId" = $2, "updatedAt" = NOW()
-			 WHERE id = $3`,
-			[nextStatus, nextApproverId, requestRecord.id],
-		);
+		// Serialize with other bookings for this venue, then refuse if another active request now overlaps.
+		await lockVenue(client, requestRecord.venueId);
+		const conflicts = await findConflicts(client, requestRecord.venueId, requestRecord.startDateTime, requestRecord.endDateTime, requestRecord.id);
+		if (conflicts.length > 0) {
+			throw new AppError("Cannot approve: another active request overlaps this venue and time", 409);
+		}
+
+		await transitionFromPending(client, requestRecord.id, nextStatus, nextApproverId);
 
 		await client.query(
 			`INSERT INTO "ApprovalAction" (id, "requestId", "approverId", action, remarks, "createdAt")
@@ -312,26 +336,11 @@ export async function approveRequest(req: Request, res: Response, next: NextFunc
 					approvedByRole: req.user.role,
 					remarks: parsedBody.data.remarks ?? null,
 					ministryId: requestRecord.ministryId ?? null,
-					ministryName: null,
+					ministryName: requestRecord.ministryName ?? null,
 				}),
 				req.ip,
 			],
 		);
-
-		// Attempt to include ministry name if available (non-blocking)
-		if (requestRecord.ministryId) {
-			try {
-				const mres = await client.query(`SELECT name FROM "Ministry" WHERE id = $1`, [requestRecord.ministryId]);
-				const ministryName = mres.rows[0]?.name ?? null;
-				await client.query(
-					`UPDATE "AuditLog" SET details = details || $1::jsonb WHERE "requestId" = $2 AND action = 'REQUEST_APPROVED'`,
-					[JSON.stringify({ ministryName }), requestRecord.id],
-				);
-			} catch (e) {
-				// Don't fail the request if ministry name lookup fails
-				console.warn("Failed to attach ministry name to audit log", e);
-			}
-		}
 
 		await createNotification(client, {
 			userId: requestRecord.requesterId,
@@ -342,12 +351,14 @@ export async function approveRequest(req: Request, res: Response, next: NextFunc
 			details: parsedBody.data.remarks ? `Approver remarks: ${parsedBody.data.remarks}` : "Your venue reservation is now confirmed.",
 		});
 
+		await client.query("COMMIT");
 		return res.json({
 			id: requestRecord.id,
 			status: nextStatus,
 			currentApproverId: nextApproverId,
 		});
 	} catch (error) {
+		await client.query("ROLLBACK").catch(() => undefined);
 		return next(error);
 	} finally {
 		client.release();
@@ -371,6 +382,7 @@ export async function rejectRequest(req: Request, res: Response, next: NextFunct
 			throw new AppError("Remarks are required", 400);
 		}
 
+		await client.query("BEGIN");
 		const requestRecord = await getRequestOrThrow(client, parsedParams.data.requestId);
 		const actorUserId = await getUserIdForEmail(client, req.user.email, req.user.role);
 
@@ -387,12 +399,7 @@ export async function rejectRequest(req: Request, res: Response, next: NextFunct
 			throw new AppError("Insufficient permissions", 403);
 		}
 
-		await client.query(
-			`UPDATE "VenueRequest"
-			 SET status = 'REJECTED', "currentApproverId" = NULL, "updatedAt" = NOW()
-			 WHERE id = $1`,
-			[requestRecord.id],
-		);
+		await transitionFromPending(client, requestRecord.id, "REJECTED", null);
 
 		await client.query(
 			`INSERT INTO "ApprovalAction" (id, "requestId", "approverId", action, remarks, "createdAt")
@@ -419,24 +426,11 @@ export async function rejectRequest(req: Request, res: Response, next: NextFunct
 					nextStatus: "REJECTED",
 					remarks: parsedBody.data.remarks,
 					ministryId: requestRecord.ministryId ?? null,
-					ministryName: null,
+					ministryName: requestRecord.ministryName ?? null,
 				}),
 				req.ip,
 			],
 		);
-
-		if (requestRecord.ministryId) {
-			try {
-				const mres = await client.query(`SELECT name FROM "Ministry" WHERE id = $1`, [requestRecord.ministryId]);
-				const ministryName = mres.rows[0]?.name ?? null;
-				await client.query(
-					`UPDATE "AuditLog" SET details = details || $1::jsonb WHERE "requestId" = $2 AND action = 'REQUEST_REJECTED'`,
-					[JSON.stringify({ ministryName }), requestRecord.id],
-				);
-			} catch (e) {
-				console.warn("Failed to attach ministry name to audit log", e);
-			}
-		}
 
 		await createNotification(client, {
 			userId: requestRecord.requesterId,
@@ -447,12 +441,14 @@ export async function rejectRequest(req: Request, res: Response, next: NextFunct
 			details: `Reason: ${parsedBody.data.remarks}`,
 		});
 
+		await client.query("COMMIT");
 		return res.json({
 			id: requestRecord.id,
 			status: "REJECTED",
 			currentApproverId: null,
 		});
 	} catch (error) {
+		await client.query("ROLLBACK").catch(() => undefined);
 		return next(error);
 	} finally {
 		client.release();
@@ -476,6 +472,7 @@ export async function requestRevision(req: Request, res: Response, next: NextFun
 			throw new AppError("Remarks are required", 400);
 		}
 
+		await client.query("BEGIN");
 		const requestRecord = await getRequestOrThrow(client, parsedParams.data.requestId);
 		const actorUserId = await getUserIdForEmail(client, req.user.email, req.user.role);
 
@@ -492,12 +489,7 @@ export async function requestRevision(req: Request, res: Response, next: NextFun
 			throw new AppError("Insufficient permissions", 403);
 		}
 
-		await client.query(
-			`UPDATE "VenueRequest"
-			 SET status = 'REVISION_REQUESTED', "currentApproverId" = $1, "updatedAt" = NOW()
-			 WHERE id = $2`,
-			[requestRecord.requesterId, requestRecord.id],
-		);
+		await transitionFromPending(client, requestRecord.id, "REVISION_REQUESTED", requestRecord.requesterId);
 
 		await client.query(
 			`INSERT INTO "AuditLog" (id, "requestId", "performedById", action, details, "ipAddress", "createdAt")
@@ -525,12 +517,14 @@ export async function requestRevision(req: Request, res: Response, next: NextFun
 			details: parsedBody.data.remarks,
 		});
 
+		await client.query("COMMIT");
 		return res.json({
 			id: requestRecord.id,
 			status: "REVISION_REQUESTED",
 			currentApproverId: requestRecord.requesterId,
 		});
 	} catch (error) {
+		await client.query("ROLLBACK").catch(() => undefined);
 		return next(error);
 	} finally {
 		client.release();

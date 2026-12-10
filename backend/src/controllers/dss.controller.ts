@@ -8,6 +8,10 @@ const {
 	evaluateRequest: runDssEvaluation,
 } = require("../dss/rulesEngine") as typeof import("../dss/rulesEngine");
 const { AppError } = require("../middleware/errorHandler") as typeof import("../middleware/errorHandler");
+import { getManilaMonthWindow, manilaDateAtTime, toManilaTimeString } from "../dss/rules";
+import { activeBookingStatusSql, findConflicts } from "../services/requestValidation";
+
+const PARISH_TIME_ZONE = "Asia/Manila";
 
 const timePattern = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
@@ -47,33 +51,20 @@ const conflictQuerySchema = z.object({
 	endTime: z.string().regex(timePattern),
 });
 
-function combineDateAndTime(date: Date, time: string): Date {
-	const [hours, minutes] = time.split(":").map((value) => Number(value));
-	const combined = new Date(date);
-	combined.setHours(hours, minutes, 0, 0);
-	return combined;
-}
-
-function formatTimeForDss(value: Date): string {
-	return `${String(value.getHours()).padStart(2, "0")}:${String(value.getMinutes()).padStart(2, "0")}`;
-}
-
-function getMonthWindow(date: Date) {
-	const start = new Date(date.getFullYear(), date.getMonth(), 1, 0, 0, 0, 0);
-	const end = new Date(date.getFullYear(), date.getMonth() + 1, 1, 0, 0, 0, 0);
-	return { start, end };
-}
+const combineDateAndTime = manilaDateAtTime;
+const formatTimeForDss = toManilaTimeString;
+const getMonthWindow = getManilaMonthWindow;
 
 function formatCountList(entries: Array<{ name: string; total: number }>) {
 	return entries.map((entry) => `${entry.name} (${entry.total})`);
 }
 
 function formatTimeForResponse(value: Date): string {
-	return value.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+	return value.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: PARISH_TIME_ZONE });
 }
 
 function formatDateForResponse(value: Date): string {
-	return value.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+	return value.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: PARISH_TIME_ZONE });
 }
 
 function buildNextAvailableSlot(
@@ -91,8 +82,7 @@ function buildNextAvailableSlot(
 	}, conflicts[0].endDateTime);
 	const nextStart = new Date(latestConflictEnd);
 	const nextEnd = new Date(nextStart.getTime() + durationMs);
-	const closingTime = new Date(requestedStartDateTime);
-	closingTime.setHours(22, 0, 0, 0);
+	const closingTime = manilaDateAtTime(requestedStartDateTime, "22:00");
 
 	if (nextEnd > closingTime) {
 		return null;
@@ -101,8 +91,8 @@ function buildNextAvailableSlot(
 	return {
 		date: nextStart.toISOString(),
 		dateLabel: formatDateForResponse(nextStart),
-		startTime: `${String(nextStart.getHours()).padStart(2, "0")}:${String(nextStart.getMinutes()).padStart(2, "0")}`,
-		endTime: `${String(nextEnd.getHours()).padStart(2, "0")}:${String(nextEnd.getMinutes()).padStart(2, "0")}`,
+		startTime: toManilaTimeString(nextStart),
+		endTime: toManilaTimeString(nextEnd),
 		startTimeLabel: formatTimeForResponse(nextStart),
 		endTimeLabel: formatTimeForResponse(nextEnd),
 	};
@@ -166,7 +156,7 @@ export async function evaluateRequest(
 
 		if (requestId) {
 			const requestResult = await client.query(
-				`SELECT id, "venueId", "ministryId", "startDateTime", "endDateTime", attendees, attachments, signatures
+				`SELECT id, "requesterId", "venueId", "ministryId", "startDateTime", "endDateTime", attendees, attachments, signatures
 				 FROM "VenueRequest"
 				 WHERE id = $1
 				 LIMIT 1`,
@@ -179,6 +169,7 @@ export async function evaluateRequest(
 
 			const requestRecord = requestResult.rows[0] as {
 				id: string;
+				requesterId: string;
 				venueId: string;
 				ministryId: string;
 				startDateTime: Date;
@@ -187,6 +178,10 @@ export async function evaluateRequest(
 				attachments?: unknown;
 				signatures?: unknown;
 			};
+
+			if (req.user.role === "REQUESTER" && requestRecord.requesterId !== actorUserId) {
+				throw new AppError("Insufficient permissions", 403);
+			}
 
 			venueId = requestRecord.venueId;
 			ministryId = requestRecord.ministryId;
@@ -204,7 +199,8 @@ export async function evaluateRequest(
 			throw new AppError("Invalid request payload for DSS evaluation", 400);
 		}
 
-		if (!ministryId) {
+		// Requesters book under their own ministry (as createRequest enforces), so preview with it too.
+		if (!ministryId || (!requestId && req.user.role === "REQUESTER" && userResult.rows[0]?.ministryId)) {
 			ministryId = userResult.rows[0]?.ministryId;
 		}
 
@@ -235,26 +231,7 @@ export async function evaluateRequest(
 			[venueId],
 		);
 
-		const conflictParams: Array<string | Date> = [venueId, requestedEndDateTime, requestedStartDateTime];
-		let conflictQuery = `SELECT vr.id, vr."eventName", vr.purpose, vr."startDateTime", vr."endDateTime", vr.status, vr.attendees,
-				COALESCE(u.name, u.email, 'Requester') AS "requesterName",
-				v.name AS "venueName"
-			 FROM "VenueRequest" vr
-			 LEFT JOIN "User" u ON u.id = vr."requesterId"
-			 LEFT JOIN "Venue" v ON v.id = vr."venueId"
-			 WHERE vr."venueId" = $1
-			 AND vr.status <> 'REJECTED'
-			 AND vr."startDateTime" < $2
-			 AND vr."endDateTime" > $3`;
-
-		if (requestId) {
-			conflictQuery += ` AND vr.id <> $4`;
-			conflictParams.push(requestId);
-		}
-
-		conflictQuery += ` ORDER BY vr."startDateTime" ASC`;
-
-		const conflictsResult = await client.query(conflictQuery, conflictParams);
+		const conflicts = await findConflicts(client, venueId, requestedStartDateTime, requestedEndDateTime, requestId);
 
 		const decision = runDssEvaluation(
 			{
@@ -270,9 +247,9 @@ export async function evaluateRequest(
 			},
 			venue.capacity,
 			authorizedMinistriesResult.rows.map((entry: { ministryId: string }) => entry.ministryId),
-			conflictsResult.rows.length > 0,
+			conflicts.length > 0,
 		);
-		const conflictDetails = conflictsResult.rows.map((row: {
+		const conflictDetails = conflicts.map((row: {
 			id: string;
 			eventName?: string | null;
 			purpose?: string | null;
@@ -296,48 +273,47 @@ export async function evaluateRequest(
 			endTimeLabel: formatTimeForResponse(row.endDateTime),
 			dateLabel: formatDateForResponse(row.startDateTime),
 		}));
-		const nextAvailableSlot = buildNextAvailableSlot(requestedStartDateTime, requestedEndDateTime, conflictsResult.rows);
+		const nextAvailableSlot = buildNextAvailableSlot(requestedStartDateTime, requestedEndDateTime, conflicts);
 		const enrichedDecision = {
 			...decision,
 			conflicts: conflictDetails,
 			nextAvailableSlot,
 		};
 
-		let ministryName: string | null = null;
-		if (ministryId) {
+		// Previews (no requestId) are not audited, so live form checks do not flood the audit log.
+		if (requestId) {
 			const mres = await client.query(`SELECT name FROM "Ministry" WHERE id = $1`, [ministryId]);
-			ministryName = mres.rows[0]?.name ?? null;
-		}
+			const ministryName: string | null = mres.rows[0]?.name ?? null;
 
-		await client.query(
-			`INSERT INTO "AuditLog" (id, "requestId", "performedById", action, details, "ipAddress", "createdAt")
-			 VALUES ($1, $2, $3, $4, $5::jsonb, $6, NOW())`,
-			[
-				randomUUID(),
-				null,
-				actorUserId,
-				"DSS_EVALUATION",
-				JSON.stringify({
-					venueId,
-					ministryId,
-					ministryName,
+			await client.query(
+				`INSERT INTO "AuditLog" (id, "requestId", "performedById", action, details, "ipAddress", "createdAt")
+				 VALUES ($1, $2, $3, $4, $5::jsonb, $6, NOW())`,
+				[
+					randomUUID(),
 					requestId,
-					hasConflict: conflictsResult.rows.length > 0,
-					attachmentCount,
-					signatureCount: signatures.length,
-					decision: enrichedDecision,
-				}),
-				req.ip,
-			],
-		);
+					actorUserId,
+					"DSS_EVALUATION",
+					JSON.stringify({
+						venueId,
+						ministryId,
+						ministryName,
+						requestId,
+						hasConflict: conflicts.length > 0,
+						attachmentCount,
+						signatureCount: signatures.length,
+						decision: enrichedDecision,
+					}),
+					req.ip,
+				],
+			);
+		}
 
 		return res.json(enrichedDecision);
 	} catch (error) {
-		if (error instanceof AppError) {
-			return next(error);
+		if (!(error instanceof AppError)) {
+			console.error("Failed to evaluate DSS request:", error);
 		}
-
-		return next(new AppError("Failed to evaluate DSS request", 500));
+		return next(error);
 	} finally {
 		client.release();
 	}
@@ -365,26 +341,18 @@ export async function checkConflicts(
 			throw new AppError("End time must be after start time", 400);
 		}
 
-		const conflictsResult = await client.query(
-			`SELECT id, "eventName", purpose, "startDateTime", "endDateTime", status, attendees
-			 FROM "VenueRequest"
-			 WHERE "venueId" = $1
-			 AND status <> 'REJECTED'
-			 AND "startDateTime" < $2
-			 AND "endDateTime" > $3
-			 ORDER BY "startDateTime" ASC`,
-			[venueId, requestedEndDateTime, requestedStartDateTime],
-		);
+		const conflicts = await findConflicts(client, venueId, requestedStartDateTime, requestedEndDateTime);
 
 		return res.json({
-			conflicts: conflictsResult.rows,
+			conflicts: conflicts.map(({ id, eventName, purpose, startDateTime, endDateTime, status, attendees }) => (
+				{ id, eventName, purpose, startDateTime, endDateTime, status, attendees }
+			)),
 		});
 	} catch (error) {
-		if (error instanceof AppError) {
-			return next(error);
+		if (!(error instanceof AppError)) {
+			console.error("Failed to check scheduling conflicts:", error);
 		}
-
-		return next(new AppError("Failed to check scheduling conflicts", 500));
+		return next(error);
 	} finally {
 		client.release();
 	}
@@ -405,8 +373,8 @@ export async function getBookingRecommendations(
 
 		const { date, venueId, ministryId } = parsed.data;
 		const { start, end } = getMonthWindow(date);
-		const monthLabel = date.toLocaleDateString("en-US", { month: "long", year: "numeric" });
-		const monthName = date.toLocaleDateString("en-US", { month: "long" });
+		const monthLabel = date.toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: PARISH_TIME_ZONE });
+		const monthName = date.toLocaleDateString("en-US", { month: "long", timeZone: PARISH_TIME_ZONE });
 		const seasonalContext = getSeasonalContext(monthName);
 
 		const [venuesResult, ministriesResult, purposesResult, selectedVenueResult, selectedMinistryResult] = await Promise.all([
@@ -416,7 +384,7 @@ export async function getBookingRecommendations(
 				 INNER JOIN "Venue" v ON v.id = vr."venueId"
 				 WHERE vr."startDateTime" >= $1
 				   AND vr."startDateTime" < $2
-				   AND vr.status <> 'REJECTED'
+				   AND ${activeBookingStatusSql("vr")}
 				 GROUP BY v.name
 				 ORDER BY total DESC, v.name ASC
 				 LIMIT 3`,
@@ -428,7 +396,7 @@ export async function getBookingRecommendations(
 				 LEFT JOIN "Ministry" m ON m.id = vr."ministryId"
 				 WHERE vr."startDateTime" >= $1
 				   AND vr."startDateTime" < $2
-				   AND vr.status <> 'REJECTED'
+				   AND ${activeBookingStatusSql("vr")}
 				 GROUP BY COALESCE(m.name, 'Unassigned')
 				 ORDER BY total DESC, name ASC
 				 LIMIT 3`,
@@ -439,7 +407,7 @@ export async function getBookingRecommendations(
 				 FROM "VenueRequest" vr
 				 WHERE vr."startDateTime" >= $1
 				   AND vr."startDateTime" < $2
-				   AND vr.status <> 'REJECTED'
+				   AND ${activeBookingStatusSql("vr")}
 				 GROUP BY COALESCE(NULLIF(BTRIM(vr.purpose), ''), NULLIF(BTRIM(vr."eventName"), ''), 'Unspecified')
 				 ORDER BY total DESC, name ASC
 				 LIMIT 3`,
@@ -452,7 +420,7 @@ export async function getBookingRecommendations(
 					 WHERE "venueId" = $1
 					   AND "startDateTime" >= $2
 					   AND "startDateTime" < $3
-					   AND status <> 'REJECTED'`,
+					   AND ${activeBookingStatusSql()}`,
 					[venueId, start, end],
 				)
 				: Promise.resolve({ rows: [] as Array<{ total: number }> }),
@@ -463,7 +431,7 @@ export async function getBookingRecommendations(
 					 WHERE "ministryId" = $1
 					   AND "startDateTime" >= $2
 					   AND "startDateTime" < $3
-					   AND status <> 'REJECTED'`,
+					   AND ${activeBookingStatusSql()}`,
 					[ministryId, start, end],
 				)
 				: Promise.resolve({ rows: [] as Array<{ total: number }> }),
@@ -474,7 +442,7 @@ export async function getBookingRecommendations(
 			 FROM "VenueRequest"
 			 WHERE "startDateTime" >= $1
 			   AND "startDateTime" < $2
-			   AND status <> 'REJECTED'`,
+			   AND ${activeBookingStatusSql()}`,
 			[start, end],
 		);
 
@@ -521,11 +489,10 @@ export async function getBookingRecommendations(
 			recommendations,
 		});
 	} catch (error) {
-		if (error instanceof AppError) {
-			return next(error);
+		if (!(error instanceof AppError)) {
+			console.error("Failed to build booking recommendations:", error);
 		}
-
-		return next(new AppError("Failed to build booking recommendations", 500));
+		return next(error);
 	} finally {
 		client.release();
 	}

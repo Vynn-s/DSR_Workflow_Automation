@@ -2,22 +2,31 @@ import type { NextFunction, Request, Response } from "express";
 import { randomUUID } from "crypto";
 import { z } from "zod";
 import { pool } from "../config/database";
-const {
-	evaluateRequest: runDssEvaluation,
-} = require("../dss/rulesEngine") as typeof import("../dss/rulesEngine");
+import { manilaDateAtTime, type SignatureState } from "../dss/rules";
+import { getDefaultApproverId, resolveMinistry, validateSubmission } from "../services/requestValidation";
 const { AppError } = require("../middleware/errorHandler") as typeof import("../middleware/errorHandler");
 
-const createRequestSchema = z.object({
+// z.coerce.date() would turn null into 1970-01-01; reject null/undefined before coercing.
+const dateTimeSchema = z.preprocess(
+	(value) => (value === null ? undefined : value),
+	z.coerce.date(),
+);
+
+const endAfterStart = (value: { startDateTime?: Date; endDateTime?: Date }) =>
+	!value.startDateTime || !value.endDateTime || value.endDateTime > value.startDateTime;
+const endAfterStartIssue = { message: "endDateTime must be later than startDateTime", path: ["endDateTime"] };
+
+const createRequestFields = z.object({
 	venueId: z.string().trim().min(1),
 	ministryId: z.string().trim().min(1).optional(),
-	eventName: z.string().trim().min(1),
-	purpose: z.string().trim().min(1),
-	startDateTime: z.coerce.date(),
+	eventName: z.string().trim().min(1).max(200),
+	purpose: z.string().trim().min(1).max(2000),
+	startDateTime: dateTimeSchema,
 	startTime: z.string().regex(/^\d{2}:\d{2}$/).optional(),
-	endDateTime: z.coerce.date(),
+	endDateTime: dateTimeSchema,
 	endTime: z.string().regex(/^\d{2}:\d{2}$/).optional(),
-	attendees: z.coerce.number().int().positive(),
-	specialRequirements: z.string().trim().optional(),
+	attendees: z.coerce.number().int().positive().max(100000),
+	specialRequirements: z.string().trim().max(2000).optional(),
 	attachments: z.array(z.object({
 		id: z.string().trim(),
 		name: z.string().trim(),
@@ -25,7 +34,7 @@ const createRequestSchema = z.object({
 		size: z.string().trim(),
 		uploadedDate: z.string().trim(),
 		dataUrl: z.string().trim(),
-	})).optional(),
+	})).max(5).optional(),
 	signatures: z.array(z.object({
 		role: z.string().trim(),
 		signatory: z.string().trim(),
@@ -37,20 +46,22 @@ const createRequestSchema = z.object({
 	})).optional(),
 });
 
+const createRequestSchema = createRequestFields.refine(endAfterStart, endAfterStartIssue);
+
 const draftRequestSchema = z.object({
 	venueId: z.string().trim().min(1).optional(),
 	ministryId: z.string().trim().min(1).optional(),
-	eventName: z.string().trim().optional(),
-	purpose: z.string().trim().optional(),
-	startDateTime: z.coerce.date().optional(),
+	eventName: z.string().trim().max(200).optional(),
+	purpose: z.string().trim().max(2000).optional(),
+	startDateTime: dateTimeSchema.optional(),
 	startTime: z.string().regex(/^\d{2}:\d{2}$/).optional(),
-	endDateTime: z.coerce.date().optional(),
+	endDateTime: dateTimeSchema.optional(),
 	endTime: z.string().regex(/^\d{2}:\d{2}$/).optional(),
-	attendees: z.coerce.number().int().positive().optional(),
-	specialRequirements: z.string().trim().optional(),
-	attachments: createRequestSchema.shape.attachments,
-	signatures: createRequestSchema.shape.signatures,
-});
+	attendees: z.coerce.number().int().positive().max(100000).optional(),
+	specialRequirements: z.string().trim().max(2000).optional(),
+	attachments: createRequestFields.shape.attachments,
+	signatures: createRequestFields.shape.signatures,
+}).refine(endAfterStart, endAfterStartIssue);
 
 const listQuerySchema = z.object({
 	page: z.coerce.number().int().positive().optional(),
@@ -60,12 +71,6 @@ const listQuerySchema = z.object({
 const requestIdParamsSchema = z.object({
 	id: z.string().min(1),
 });
-
-function toTimeString(date: Date): string {
-	const hours = String(date.getHours()).padStart(2, "0");
-	const minutes = String(date.getMinutes()).padStart(2, "0");
-	return `${hours}:${minutes}`;
-}
 
 function sanitizeCreateRequestInput(input: z.infer<typeof createRequestSchema>) {
 	// Trim user-provided strings before persistence so the database never stores accidental whitespace.
@@ -128,16 +133,54 @@ async function createNotification(
   );
 }
 
-async function getRequesterMinistryId(client: import("pg").PoolClient, userId: string, inputMinistryId?: string) {
-	if (inputMinistryId) return inputMinistryId;
+async function insertAuditLog(
+	client: import("pg").PoolClient,
+	input: { requestId: string; performedById: string; action: string; details: Record<string, unknown>; ipAddress?: string },
+) {
+	await client.query(
+		`INSERT INTO "AuditLog" (id, "requestId", "performedById", action, details, "ipAddress", "createdAt")
+		 VALUES ($1, $2, $3, $4, $5::jsonb, $6, NOW())`,
+		[randomUUID(), input.requestId, input.performedById, input.action, JSON.stringify(input.details), input.ipAddress],
+	);
+}
 
-	const ministryResult = await client.query(`SELECT "ministryId" FROM "User" WHERE id = $1`, [userId]);
-	const ministryId = ministryResult.rows[0]?.ministryId as string | undefined;
-	if (!ministryId) {
-		throw new AppError("User ministry not found. Please contact an administrator.", 400);
-	}
+async function notifyAssignedApprover(
+	client: import("pg").PoolClient,
+	input: { approverId: string; requesterId: string; requestId: string; eventName: string; ministryName: string | null },
+) {
+	if (input.approverId === input.requesterId) return;
+	await createNotification(client, {
+		userId: input.approverId,
+		requestId: input.requestId,
+		type: "submitted",
+		title: "New DSR request awaiting review",
+		message: `A request for ${input.eventName} is awaiting your review.`,
+		details: input.ministryName ? `Ministry: ${input.ministryName}` : null,
+	});
+}
 
-	return ministryId;
+/** ApprovalAction row (joined with approver name/email) in the shape the request detail API returns. */
+function mapApprovalAction(action: Record<string, any>) {
+	return {
+		id: action.id,
+		requestId: action.requestId,
+		approverId: action.approverId,
+		action: action.action,
+		remarks: action.remarks,
+		createdAt: action.createdAt,
+		approver: {
+			id: action.approverId,
+			name: action.approver_name,
+			email: action.approver_email,
+		},
+	};
+}
+
+const EDITABLE_STATUSES = ["DRAFT", "REVISION_REQUESTED"];
+const CANCELLABLE_STATUSES = ["PENDING", "REVISION_REQUESTED"];
+
+function signaturesOf(value: unknown): SignatureState[] {
+	return Array.isArray(value) ? value.filter((entry) => entry && typeof entry === "object") : [];
 }
 
 async function getDraftVenueId(client: import("pg").PoolClient, venueId?: string) {
@@ -159,11 +202,10 @@ async function getDraftVenueId(client: import("pg").PoolClient, venueId?: string
 	return fallbackVenueId;
 }
 
-function getDraftDateRange(input: z.infer<typeof draftRequestSchema>) {
-	const now = new Date();
-	const start = input.startDateTime ?? new Date(now.getFullYear(), now.getMonth(), now.getDate(), 9, 0, 0, 0);
-	const end = input.endDateTime && input.endDateTime > start
-		? input.endDateTime
+function getDraftDateRange(startDateTime?: Date, endDateTime?: Date) {
+	const start = startDateTime ?? manilaDateAtTime(new Date(), "09:00");
+	const end = endDateTime && endDateTime > start
+		? endDateTime
 		: new Date(start.getTime() + 60 * 60 * 1000);
 
 	return { start, end };
@@ -190,89 +232,21 @@ export async function createRequest(req: Request, res: Response, next: NextFunct
 		const attachments = input.attachments ?? [];
 		const signatures = input.signatures ?? [];
 
-		if (input.endDateTime <= input.startDateTime) {
-			throw new AppError("endDateTime must be later than startDateTime", 400);
-		}
+		await client.query("BEGIN");
 
-		let ministryId = input.ministryId;
-		if (!ministryId) {
-			const ministryResult = await client.query(
-				`SELECT "ministryId" FROM "User" WHERE id = $1`,
-				[req.user.id],
-			);
-			ministryId = ministryResult.rows[0]?.ministryId;
-			if (!ministryId) {
-				throw new AppError("User ministry not found. Please contact an administrator.", 400);
-			}
-		}
+		const { ministryId, ministryName, dssDecision } = await validateSubmission(client, {
+			userId: req.user.id,
+			role: req.user.role,
+			venueId: input.venueId,
+			ministryId: input.ministryId,
+			startDateTime: input.startDateTime,
+			endDateTime: input.endDateTime,
+			attendees: input.attendees,
+			signatures,
+			attachmentCount: attachments.length,
+		});
 
-		let ministryName: string | null = null;
-		if (ministryId) {
-			const mres = await client.query(`SELECT name FROM "Ministry" WHERE id = $1`, [ministryId]);
-			ministryName = mres.rows[0]?.name ?? null;
-		}
-
-		const venueResult = await client.query(
-			`SELECT id, capacity FROM "Venue" WHERE id = $1`,
-			[input.venueId],
-		);
-
-		if (venueResult.rows.length === 0) {
-			throw new AppError("Venue not found", 404);
-		}
-
-		const venue = venueResult.rows[0] as { id: string; capacity: number };
-
-		const authorizedMinistriesResult = await client.query(
-			`SELECT "ministryId" FROM "VenueMinistry" WHERE "venueId" = $1`,
-			[input.venueId],
-		);
-
-		const conflictsResult = await client.query(
-			`SELECT id FROM "VenueRequest"
-			 WHERE "venueId" = $1
-			 AND status <> 'REJECTED'
-			 AND "startDateTime" < $2
-			 AND "endDateTime" > $3`,
-			[input.venueId, input.endDateTime, input.startDateTime],
-		);
-
-		// Prefer client-provided HH:MM `startTime`/`endTime` to avoid timezone conversion issues;
-		// fall back to server-local extraction if missing.
-		const clientStartTime = (input as any).startTime as string | undefined;
-		const clientEndTime = (input as any).endTime as string | undefined;
-
-		const dssDecision = runDssEvaluation(
-			{
-				venueId: input.venueId,
-				ministryId: ministryId,
-				requestDate: input.startDateTime,
-				startTime: clientStartTime ?? toTimeString(input.startDateTime),
-				endTime: clientEndTime ?? toTimeString(input.endDateTime),
-				attendees: input.attendees,
-			},
-			venue.capacity,
-			authorizedMinistriesResult.rows.map((entry: { ministryId: string }) => entry.ministryId),
-			conflictsResult.rows.length > 0,
-		);
-
-		if (!dssDecision.canProceed) {
-			console.error("DSS evaluation failed - decision:", dssDecision);
-		}
-
-		if (!dssDecision.canProceed) {
-			throw new AppError(`DSS evaluation failed: ${dssDecision.recommendation}`, 400);
-		}
-
-		const secretaryResult = await client.query(
-			`SELECT id FROM "User" WHERE role = 'PARISH_SECRETARY' ORDER BY "createdAt" ASC LIMIT 1`,
-		);
-
-		if (secretaryResult.rows.length === 0) {
-			throw new AppError("No PARISH_SECRETARY approver configured", 500);
-		}
-
-		const secretaryId = secretaryResult.rows[0].id as string;
+		const secretaryId = await getDefaultApproverId(client);
 		const requestId = randomUUID();
 
 		await client.query(
@@ -299,23 +273,13 @@ export async function createRequest(req: Request, res: Response, next: NextFunct
 			],
 		);
 
-		await client.query(
-			`INSERT INTO "AuditLog" (id, "requestId", "performedById", action, details, "ipAddress", "createdAt")
-			 VALUES ($1, $2, $3, $4, $5::jsonb, $6, NOW())`,
-			[
-				randomUUID(),
-				requestId,
-				req.user.id,
-				"REQUEST_CREATED",
-				JSON.stringify({
-					requestId,
-					dssDecision,
-					ministryId,
-					ministryName,
-				}),
-				req.ip,
-			],
-		);
+		await insertAuditLog(client, {
+			requestId,
+			performedById: req.user.id,
+			action: "REQUEST_CREATED",
+			details: { requestId, dssDecision, ministryId, ministryName },
+			ipAddress: req.ip,
+		});
 
 		await createNotification(client, {
 			userId: req.user.id,
@@ -325,6 +289,9 @@ export async function createRequest(req: Request, res: Response, next: NextFunct
 			message: `Your request for ${input.eventName} has been submitted and is awaiting review.`,
 			details: `Venue request is now queued for approval${ministryName ? ` under ${ministryName}` : ""}.`,
 		});
+		await notifyAssignedApprover(client, { approverId: secretaryId, requesterId: req.user.id, requestId, eventName: input.eventName, ministryName });
+
+		await client.query("COMMIT");
 
 		return res.status(201).json({
 			id: requestId,
@@ -343,7 +310,8 @@ export async function createRequest(req: Request, res: Response, next: NextFunct
 			currentApproverId: secretaryId,
 		});
 	} catch (error) {
-		console.error("getRequests failed:", error);
+		await client.query("ROLLBACK").catch(() => undefined);
+		console.error("createRequest failed:", error);
 		return next(error);
 	} finally {
 		client.release();
@@ -363,9 +331,10 @@ export async function createDraftRequest(req: Request, res: Response, next: Next
 		}
 
 		const input = parsed.data;
+		await client.query("BEGIN");
 		const venueId = await getDraftVenueId(client, input.venueId?.trim());
-		const ministryId = await getRequesterMinistryId(client, req.user.id, input.ministryId?.trim());
-		const { start, end } = getDraftDateRange(input);
+		const { ministryId } = await resolveMinistry(client, req.user.id, req.user.role, input.ministryId?.trim());
+		const { start, end } = getDraftDateRange(input.startDateTime, input.endDateTime);
 		const requestId = randomUUID();
 		const purpose = input.purpose?.trim() || input.eventName?.trim() || "Untitled draft";
 		const eventName = input.eventName?.trim() || purpose;
@@ -392,21 +361,18 @@ export async function createDraftRequest(req: Request, res: Response, next: Next
 			],
 		);
 
-		await client.query(
-			`INSERT INTO "AuditLog" (id, "requestId", "performedById", action, details, "ipAddress", "createdAt")
-			 VALUES ($1, $2, $3, $4, $5::jsonb, $6, NOW())`,
-			[
-				randomUUID(),
-				requestId,
-				req.user.id,
-				"REQUEST_DRAFT_CREATED",
-				JSON.stringify({ requestId, eventName, status: "DRAFT" }),
-				req.ip,
-			],
-		);
+		await insertAuditLog(client, {
+			requestId,
+			performedById: req.user.id,
+			action: "REQUEST_DRAFT_CREATED",
+			details: { requestId, eventName, status: "DRAFT" },
+			ipAddress: req.ip,
+		});
 
+		await client.query("COMMIT");
 		return res.status(201).json({ id: requestId, status: "DRAFT" });
 	} catch (error) {
+		await client.query("ROLLBACK").catch(() => undefined);
 		return next(error);
 	} finally {
 		client.release();
@@ -430,16 +396,34 @@ export async function updateDraftRequest(req: Request, res: Response, next: Next
 			throw new AppError("Invalid draft payload", 400);
 		}
 
-		const existing = await client.query(`SELECT id, status FROM "VenueRequest" WHERE id = $1 AND "requesterId" = $2`, [parsedParams.data.id, req.user.id]);
-		if (existing.rows.length === 0) throw new AppError("Draft not found", 404);
-		if (existing.rows[0].status !== "DRAFT") throw new AppError("Only draft requests can be updated", 400);
+		await client.query("BEGIN");
+		const existingResult = await client.query(
+			`SELECT id, status, "venueId", "ministryId", "eventName", purpose, "startDateTime", "endDateTime",
+				attendees, "specialRequirements", attachments, signatures
+			 FROM "VenueRequest" WHERE id = $1 AND "requesterId" = $2 FOR UPDATE`,
+			[parsedParams.data.id, req.user.id],
+		);
+		if (existingResult.rows.length === 0) throw new AppError("Draft not found", 404);
+		const existing = existingResult.rows[0];
+		if (!EDITABLE_STATUSES.includes(existing.status)) {
+			throw new AppError("Only draft or revision-requested requests can be updated", 400);
+		}
 
+		// Merge: fields omitted from the payload keep their stored values.
 		const input = parsed.data;
-		const venueId = await getDraftVenueId(client, input.venueId?.trim());
-		const ministryId = await getRequesterMinistryId(client, req.user.id, input.ministryId?.trim());
-		const { start, end } = getDraftDateRange(input);
-		const purpose = input.purpose?.trim() || input.eventName?.trim() || "Untitled draft";
-		const eventName = input.eventName?.trim() || purpose;
+		const venueId = input.venueId?.trim() ? await getDraftVenueId(client, input.venueId.trim()) : existing.venueId;
+		const ministryId = input.ministryId?.trim()
+			? (await resolveMinistry(client, req.user.id, req.user.role, input.ministryId.trim())).ministryId
+			: existing.ministryId;
+		const { start, end } = getDraftDateRange(
+			input.startDateTime ?? existing.startDateTime,
+			input.endDateTime ?? existing.endDateTime,
+		);
+		const purpose = input.purpose?.trim() || existing.purpose;
+		const eventName = input.eventName?.trim() || existing.eventName;
+		const specialRequirements = input.specialRequirements !== undefined
+			? input.specialRequirements.trim() || null
+			: existing.specialRequirements;
 
 		await client.query(
 			`UPDATE "VenueRequest"
@@ -447,11 +431,25 @@ export async function updateDraftRequest(req: Request, res: Response, next: Next
 				 "startDateTime" = $5, "endDateTime" = $6, attendees = $7, "specialRequirements" = $8,
 				 attachments = $9, signatures = $10, "updatedAt" = NOW()
 			 WHERE id = $11`,
-			[venueId, ministryId, eventName, purpose, start, end, input.attendees ?? 1, input.specialRequirements?.trim() || null, JSON.stringify(input.attachments ?? []), JSON.stringify(input.signatures ?? []), parsedParams.data.id],
+			[
+				venueId,
+				ministryId,
+				eventName,
+				purpose,
+				start,
+				end,
+				input.attendees ?? existing.attendees,
+				specialRequirements,
+				JSON.stringify(input.attachments ?? existing.attachments ?? []),
+				JSON.stringify(input.signatures ?? existing.signatures ?? []),
+				existing.id,
+			],
 		);
 
-		return res.json({ id: parsedParams.data.id, status: "DRAFT" });
+		await client.query("COMMIT");
+		return res.json({ id: existing.id, status: existing.status });
 	} catch (error) {
+		await client.query("ROLLBACK").catch(() => undefined);
 		return next(error);
 	} finally {
 		client.release();
@@ -466,40 +464,64 @@ export async function submitDraftRequest(req: Request, res: Response, next: Next
 		const parsedParams = requestIdParamsSchema.safeParse(req.params);
 		if (!parsedParams.success) throw new AppError("Invalid request id", 400);
 
+		await client.query("BEGIN");
 		const draftResult = await client.query(
 			`SELECT id, status, "eventName", purpose, "startDateTime", "endDateTime", attendees, attachments, signatures, "venueId", "ministryId"
-			 FROM "VenueRequest" WHERE id = $1 AND "requesterId" = $2`,
+			 FROM "VenueRequest" WHERE id = $1 AND "requesterId" = $2 FOR UPDATE`,
 			[parsedParams.data.id, req.user.id],
 		);
 		if (draftResult.rows.length === 0) throw new AppError("Draft not found", 404);
 		const draft = draftResult.rows[0];
-		if (draft.status !== "DRAFT") throw new AppError("Only draft requests can be submitted", 400);
+		if (!EDITABLE_STATUSES.includes(draft.status)) {
+			throw new AppError("Only draft or revision-requested requests can be submitted", 400);
+		}
 
-		const secretaryResult = await client.query(`SELECT id FROM "User" WHERE role = 'PARISH_SECRETARY' ORDER BY "createdAt" ASC LIMIT 1`);
-		if (secretaryResult.rows.length === 0) throw new AppError("No PARISH_SECRETARY approver configured", 500);
+		const { ministryId, ministryName, dssDecision } = await validateSubmission(client, {
+			userId: req.user.id,
+			role: req.user.role,
+			venueId: draft.venueId,
+			ministryId: draft.ministryId,
+			startDateTime: new Date(draft.startDateTime),
+			endDateTime: new Date(draft.endDateTime),
+			attendees: draft.attendees,
+			signatures: signaturesOf(draft.signatures),
+			attachmentCount: Array.isArray(draft.attachments) ? draft.attachments.length : 0,
+			excludeRequestId: draft.id,
+		});
 
-		await client.query(
-			`UPDATE "VenueRequest" SET status = 'PENDING', "currentApproverId" = $1, "updatedAt" = NOW() WHERE id = $2`,
-			[secretaryResult.rows[0].id, draft.id],
+		const secretaryId = await getDefaultApproverId(client);
+		const updated = await client.query(
+			`UPDATE "VenueRequest"
+			 SET status = 'PENDING', "ministryId" = $1, "currentApproverId" = $2, "updatedAt" = NOW()
+			 WHERE id = $3 AND status IN ('DRAFT', 'REVISION_REQUESTED')
+			 RETURNING id`,
+			[ministryId, secretaryId, draft.id],
 		);
+		if (updated.rows.length === 0) throw new AppError("Request status changed; please refresh and try again", 409);
 
-		await client.query(
-			`INSERT INTO "AuditLog" (id, "requestId", "performedById", action, details, "ipAddress", "createdAt")
-			 VALUES ($1, $2, $3, $4, $5::jsonb, $6, NOW())`,
-			[randomUUID(), draft.id, req.user.id, "REQUEST_CREATED", JSON.stringify({ requestId: draft.id, eventName: draft.eventName, status: "PENDING" }), req.ip],
-		);
+		const isResubmission = draft.status === "REVISION_REQUESTED";
+		await insertAuditLog(client, {
+			requestId: draft.id,
+			performedById: req.user.id,
+			action: isResubmission ? "REQUEST_RESUBMITTED" : "REQUEST_CREATED",
+			details: { requestId: draft.id, eventName: draft.eventName, previousStatus: draft.status, status: "PENDING", dssDecision, ministryId, ministryName },
+			ipAddress: req.ip,
+		});
 
 		await createNotification(client, {
 			userId: req.user.id,
 			requestId: draft.id,
 			type: "submitted",
-			title: "Draft submitted",
-			message: `Your draft for ${draft.eventName} has been submitted and is awaiting review.`,
+			title: isResubmission ? "DSR request resubmitted" : "Draft submitted",
+			message: `Your ${isResubmission ? "revised request" : "draft"} for ${draft.eventName} has been submitted and is awaiting review.`,
 			details: "Venue request is now queued for approval.",
 		});
+		await notifyAssignedApprover(client, { approverId: secretaryId, requesterId: req.user.id, requestId: draft.id, eventName: draft.eventName, ministryName });
 
-		return res.json({ id: draft.id, status: "PENDING", currentApproverId: secretaryResult.rows[0].id });
+		await client.query("COMMIT");
+		return res.json({ id: draft.id, status: "PENDING", currentApproverId: secretaryId });
 	} catch (error) {
+		await client.query("ROLLBACK").catch(() => undefined);
 		return next(error);
 	} finally {
 		client.release();
@@ -555,6 +577,29 @@ export async function getRequests(req: Request, res: Response, next: NextFunctio
 			[req.user.id, limit, offset],
 		);
 
+		const approvalActionsResult = await client.query(
+			`SELECT
+				aa.id,
+				aa."requestId",
+				aa."approverId",
+				aa.action,
+				aa.remarks,
+				aa."createdAt",
+				u.name AS approver_name,
+				u.email AS approver_email
+			 FROM "ApprovalAction" aa
+			 INNER JOIN "User" u ON u.id = aa."approverId"
+			 WHERE aa."requestId" = ANY($1::text[])
+			 ORDER BY aa."createdAt" ASC`,
+			[requestsResult.rows.map((row) => row.id)],
+		);
+		const approvalActionsByRequestId = new Map<string, Array<ReturnType<typeof mapApprovalAction>>>();
+		for (const action of approvalActionsResult.rows) {
+			const requestActions = approvalActionsByRequestId.get(action.requestId) ?? [];
+			requestActions.push(mapApprovalAction(action));
+			approvalActionsByRequestId.set(action.requestId, requestActions);
+		}
+
 		const requests = requestsResult.rows.map((request) => ({
 			...request,
 			venue: {
@@ -565,7 +610,7 @@ export async function getRequests(req: Request, res: Response, next: NextFunctio
 				id: request.ministryId,
 				name: request.ministry_name,
 			},
-			approvalActions: [],
+			approvalActions: approvalActionsByRequestId.get(request.id) ?? [],
 				attachments: request.attachments ?? [],
 				signatures: request.signatures ?? [],
 			eventReport: request.report_id ? {
@@ -690,19 +735,7 @@ export async function getRequestById(req: Request, res: Response, next: NextFunc
 					email: requestRecord.current_approver_email,
 				}
 				: null,
-			approvalActions: approvalActionsResult.rows.map((action) => ({
-				id: action.id,
-				requestId: action.requestId,
-				approverId: action.approverId,
-				action: action.action,
-				remarks: action.remarks,
-				createdAt: action.createdAt,
-				approver: {
-					id: action.approverId,
-					name: action.approver_name,
-					email: action.approver_email,
-				},
-			})),
+			approvalActions: approvalActionsResult.rows.map(mapApprovalAction),
 				attachments: requestRecord.attachments ?? [],
 				signatures: requestRecord.signatures ?? [],
 		});
@@ -726,8 +759,9 @@ export async function cancelRequest(req: Request, res: Response, next: NextFunct
 			throw new AppError("Invalid request id", 400);
 		}
 
+		await client.query("BEGIN");
 		const existingRequestResult = await client.query(
-			`SELECT id, "requesterId", status, "ministryId" FROM "VenueRequest" WHERE id = $1`,
+			`SELECT id, "requesterId", status, "ministryId" FROM "VenueRequest" WHERE id = $1 FOR UPDATE`,
 			[parsedParams.data.id],
 		);
 
@@ -741,16 +775,20 @@ export async function cancelRequest(req: Request, res: Response, next: NextFunct
 			throw new AppError("Insufficient permissions", 403);
 		}
 
-		if (existingRequest.status !== "PENDING") {
-			throw new AppError("Only PENDING requests can be cancelled", 400);
+		if (!CANCELLABLE_STATUSES.includes(existingRequest.status)) {
+			throw new AppError("Only PENDING or REVISION_REQUESTED requests can be cancelled", 400);
 		}
 
-		await client.query(
+		const updated = await client.query(
 			`UPDATE "VenueRequest"
 			 SET status = 'REJECTED', "currentApproverId" = NULL, "updatedAt" = NOW()
-			 WHERE id = $1`,
+			 WHERE id = $1 AND status IN ('PENDING', 'REVISION_REQUESTED')
+			 RETURNING id`,
 			[existingRequest.id],
 		);
+		if (updated.rows.length === 0) {
+			throw new AppError("Request status changed; please refresh and try again", 409);
+		}
 
 		let cancelMinistryName: string | null = null;
 		if (existingRequest.ministryId) {
@@ -758,39 +796,36 @@ export async function cancelRequest(req: Request, res: Response, next: NextFunct
 			cancelMinistryName = mres.rows[0]?.name ?? null;
 		}
 
-		await client.query(
-			`INSERT INTO "AuditLog" (id, "requestId", "performedById", action, details, "ipAddress", "createdAt")
-			 VALUES ($1, $2, $3, $4, $5::jsonb, $6, NOW())`,
-			[
-				randomUUID(),
-				existingRequest.id,
-				req.user.id,
-				"REQUEST_CANCELLED",
-				JSON.stringify({
-					previousStatus: existingRequest.status,
-					nextStatus: "REJECTED",
-					ministryId: existingRequest.ministryId ?? null,
-					ministryName: cancelMinistryName,
-				}),
-				req.ip,
-			],
-		);
+		await insertAuditLog(client, {
+			requestId: existingRequest.id,
+			performedById: req.user.id,
+			action: "REQUEST_CANCELLED",
+			details: {
+				previousStatus: existingRequest.status,
+				nextStatus: "REJECTED",
+				ministryId: existingRequest.ministryId ?? null,
+				ministryName: cancelMinistryName,
+			},
+			ipAddress: req.ip,
+		});
 
 		await createNotification(client, {
 			userId: req.user.id,
 			requestId: existingRequest.id,
 			type: "cancelled",
 			title: "DSR request cancelled",
-			message: "Your pending DSR request has been cancelled.",
+			message: "Your DSR request has been cancelled.",
 			details: cancelMinistryName ? `Ministry: ${cancelMinistryName}` : null,
 		});
 
+		await client.query("COMMIT");
 		return res.json({
 			id: existingRequest.id,
 			status: "REJECTED",
 			currentApproverId: null,
 		});
 	} catch (error) {
+		await client.query("ROLLBACK").catch(() => undefined);
 		return next(error);
 	} finally {
 		client.release();
@@ -846,16 +881,21 @@ export async function getAvailability(req: Request, res: Response, next: NextFun
 			[requestsResult.rows.map((row) => row.id)],
 		);
 
+		// Requesters see the shared calendar, but not other requesters' emails or approver remarks.
+		const ownerIdByRequestId = new Map(requestsResult.rows.map((row) => [row.id as string, row.requesterId as string]));
+		const canSeeDetails = (requestId: string) => req.user!.role !== "REQUESTER" || ownerIdByRequestId.get(requestId) === req.user!.id;
+
 		const approvalActionsByRequestId = new Map<string, Array<Record<string, unknown>>>();
 		for (const action of approvalActionsResult.rows) {
 			const requestActions = approvalActionsByRequestId.get(action.requestId) ?? [];
+			const visible = canSeeDetails(action.requestId);
 			requestActions.push({
-				remarks: action.remarks,
+				remarks: visible ? action.remarks : undefined,
 				createdAt: action.createdAt,
 				approver: {
 					id: action.approverId,
 					name: action.approver_name,
-					email: action.approver_email,
+					email: visible ? action.approver_email : undefined,
 				},
 				action: action.action,
 			});
@@ -874,7 +914,7 @@ export async function getAvailability(req: Request, res: Response, next: NextFun
 			updatedAt: request.updatedAt,
 			requester: {
 				name: request.requester_name,
-				email: request.requester_email,
+				email: canSeeDetails(request.id) ? request.requester_email : undefined,
 			},
 			venue: {
 				name: request.venue_name,

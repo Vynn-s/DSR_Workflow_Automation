@@ -14,11 +14,39 @@ function buildResult(ruleName: string, passed: boolean, message: string, require
 	};
 }
 
+// Parish time zone is Asia/Manila: fixed UTC+08:00, no DST, so a constant offset is exact.
+const MANILA_OFFSET_MS = 8 * 60 * 60 * 1000;
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
+
+/** Date whose UTC fields equal the Manila wall-clock fields of `date`. */
+function toManilaWallClock(date: Date): Date {
+	return new Date(date.getTime() + MANILA_OFFSET_MS);
+}
+
+/** HH:MM of `date` in Asia/Manila. */
+export function toManilaTimeString(date: Date): string {
+	const local = toManilaWallClock(date);
+	return `${String(local.getUTCHours()).padStart(2, "0")}:${String(local.getUTCMinutes()).padStart(2, "0")}`;
+}
+
+/** Instant at HH:MM (Asia/Manila) on the Manila calendar day of `date`. */
+export function manilaDateAtTime(date: Date, time: string): Date {
+	const [hours, minutes] = time.split(":").map((value) => Number(value));
+	const local = toManilaWallClock(date);
+	return new Date(Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate(), hours, minutes, 0, 0) - MANILA_OFFSET_MS);
+}
+
+/** [start, end) instants of the Manila calendar month containing `date`. */
+export function getManilaMonthWindow(date: Date) {
+	const local = toManilaWallClock(date);
+	const start = new Date(Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), 1) - MANILA_OFFSET_MS);
+	const end = new Date(Date.UTC(local.getUTCFullYear(), local.getUTCMonth() + 1, 1) - MANILA_OFFSET_MS);
+	return { start, end };
+}
+
 function getDayDifference(fromDate: Date, toDate: Date): number {
-	const millisecondsPerDay = 24 * 60 * 60 * 1000;
-	const from = Date.UTC(fromDate.getFullYear(), fromDate.getMonth(), fromDate.getDate());
-	const to = Date.UTC(toDate.getFullYear(), toDate.getMonth(), toDate.getDate());
-	return Math.floor((to - from) / millisecondsPerDay);
+	const manilaDay = (date: Date) => Math.floor((date.getTime() + MANILA_OFFSET_MS) / MS_PER_DAY);
+	return manilaDay(toDate) - manilaDay(fromDate);
 }
 
 function parseTimeToMinutes(time: string): number | null {

@@ -101,6 +101,7 @@ interface DraftRequestResponse {
   status: string;
   attachments?: RequestAttachment[];
   signatures?: Signature[];
+  approvalActions?: ApprovalActionInfo[];
 }
 
 interface VenueInfo {
@@ -111,12 +112,27 @@ interface VenueInfo {
   requiredSignatures: Signature[];
 }
 
-const priestSignatureOptions = [
-  { id: "priest-sample-1", name: "Fr. Adrian Santos" },
-  { id: "priest-sample-2", name: "Fr. Miguel Reyes" },
-  { id: "priest-sample-3", name: "Fr. Joseph dela Cruz" },
-  { id: "priest-sample-4", name: "Fr. Paul Garcia" },
-];
+interface PriestOption {
+  id: string;
+  name: string;
+}
+
+interface ApprovalActionInfo {
+  action?: string;
+  remarks?: string | null;
+  createdAt?: string;
+}
+
+const toLocalDateString = (date: Date) =>
+  `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+
+const getApiErrorMessage = (error: unknown, fallback: string) =>
+  (error as { response?: { data?: { error?: { message?: string } } } } | null)?.response?.data?.error?.message || fallback;
+
+const alertBoxClass =
+  "flex flex-wrap items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-500/20 dark:bg-red-500/10 dark:text-red-300";
+const retryButtonClass =
+  "rounded-md border border-red-300 px-2 py-0.5 text-xs font-bold hover:bg-red-100 focus-visible:ring-2 focus-visible:ring-red-500 dark:border-red-500/40 dark:hover:bg-red-500/20";
 
 const specificEventOptions = [
   "N/A",
@@ -158,8 +174,6 @@ const buildVenueInfo = (venue: VenueApi): VenueInfo => {
             signatory: "Parish Secretary Approval",
             required: true,
             status: "pending" as const,
-            priestId: priestSignatureOptions[0].id,
-            priestName: priestSignatureOptions[0].name,
           },
         ],
   };
@@ -211,7 +225,7 @@ function timeStringToMinutes(timeStr: string) {
 function dateInputValue(value: string) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "";
-  return date.toISOString().slice(0, 10);
+  return toLocalDateString(date);
 }
 
 function timeInputValue(value: string) {
@@ -327,7 +341,7 @@ export function BookingRequestForm() {
   const draftId = searchParams.get("draftId");
   const isMountedRef = useRef(true);
   const today = new Date();
-  const todayDateString = today.toISOString().slice(0, 10);
+  const todayDateString = toLocalDateString(today);
   const [formData, setFormData] = useState({
     venue: "",
     date: todayDateString,
@@ -352,6 +366,14 @@ export function BookingRequestForm() {
   const [bookingRecommendationsLoading, setBookingRecommendationsLoading] = useState(false);
   const [isLoadingDraft, setIsLoadingDraft] = useState(false);
   const [isDraggingAttachment, setIsDraggingAttachment] = useState(false);
+  const [priests, setPriests] = useState<PriestOption[]>([]);
+  const [priestsLoading, setPriestsLoading] = useState(false);
+  const [priestsError, setPriestsError] = useState<string | null>(null);
+  const [venuesError, setVenuesError] = useState<string | null>(null);
+  const [dssError, setDssError] = useState<string | null>(null);
+  const [dssRetryKey, setDssRetryKey] = useState(0);
+  const [isRevision, setIsRevision] = useState(false);
+  const [revisionRemarks, setRevisionRemarks] = useState<string | null>(null);
 
   // Calendar modal state
   const [showCalendar, setShowCalendar] = useState(false);
@@ -377,6 +399,7 @@ export function BookingRequestForm() {
 
       const liveVenues = data.venues ?? [];
       setVenues(liveVenues);
+      setVenuesError(null);
       setFormData((current) => {
         if (!current.venue || liveVenues.some((venue) => venue.id === current.venue)) {
           return current;
@@ -389,7 +412,8 @@ export function BookingRequestForm() {
       });
     } catch {
       if (isMountedRef.current) {
-        setVenues([]);
+        if (mode === "initial") setVenues([]);
+        setVenuesError("Unable to load venues. Check your connection and try again.");
       }
     } finally {
       if (isMountedRef.current) {
@@ -397,6 +421,45 @@ export function BookingRequestForm() {
       }
     }
   }, []);
+
+  const loadPriests = useCallback(async () => {
+    setPriestsLoading(true);
+    setPriestsError(null);
+
+    try {
+      const data = await api.get<{ priests: PriestOption[] }>("/dss/priests");
+      if (isMountedRef.current) {
+        setPriests(data.priests ?? []);
+      }
+    } catch (error) {
+      if (isMountedRef.current) {
+        setPriestsError(getApiErrorMessage(error, "Unable to load the priest list."));
+      }
+    } finally {
+      if (isMountedRef.current) {
+        setPriestsLoading(false);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadPriests();
+  }, [loadPriests]);
+
+  useEffect(() => {
+    if (!showCalendar && !showStartTimePicker && !showEndTimePicker) return;
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setShowCalendar(false);
+        setShowStartTimePicker(false);
+        setShowEndTimePicker(false);
+      }
+    };
+
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [showCalendar, showStartTimePicker, showEndTimePicker]);
 
   useEffect(() => {
     document.title = "New Request — CathedralFlow";
@@ -436,7 +499,15 @@ export function BookingRequestForm() {
 
     const venueInfo = buildVenueInfo(selectedVenue);
     setSelectedVenueInfo(venueInfo);
-    setSignatures(venueInfo.requiredSignatures.map((signature) => ({ ...signature })));
+    // Keep priest choices already made (or loaded from a draft) when the venue list refreshes.
+    setSignatures((current) =>
+      venueInfo.requiredSignatures.map((signature) => {
+        const existing = current.find((item) => item.role === signature.role);
+        return existing
+          ? { ...signature, priestId: existing.priestId, priestName: existing.priestName, status: existing.status, signedDate: existing.signedDate }
+          : { ...signature };
+      }),
+    );
   }, [formData.venue, venues]);
 
   useEffect(() => {
@@ -450,10 +521,16 @@ export function BookingRequestForm() {
         const draft = await api.get<DraftRequestResponse>(`/requests/${draftId}`);
         if (!isMounted) return;
 
-        if (draft.status !== "DRAFT") {
-          toast.error("This request is no longer a draft.");
+        if (draft.status !== "DRAFT" && draft.status !== "REVISION_REQUESTED") {
+          toast.error("This request can no longer be edited.");
           navigate("/requester");
           return;
+        }
+
+        if (draft.status === "REVISION_REQUESTED") {
+          const latest = [...(draft.approvalActions ?? [])].reverse().find((action) => action.remarks?.trim());
+          setIsRevision(true);
+          setRevisionRemarks(latest?.remarks?.trim() ?? null);
         }
 
         setFormData({
@@ -465,9 +542,9 @@ export function BookingRequestForm() {
           attendees: draft.attendees > 1 ? String(draft.attendees) : "",
         });
         setSignatures(draft.signatures ?? []);
-      } catch {
+      } catch (error) {
         if (isMounted) {
-          toast.error("Unable to load draft");
+          toast.error(getApiErrorMessage(error, "Unable to load draft"));
           navigate("/requester");
         }
       } finally {
@@ -494,6 +571,7 @@ export function BookingRequestForm() {
       setDssConflicts([]);
       setDssNextAvailableSlot(null);
       setCanProceed(false);
+      setDssError(null);
       return;
     }
 
@@ -510,6 +588,7 @@ export function BookingRequestForm() {
 
     const evaluateAvailability = async () => {
       setDssChecking(true);
+      setDssError(null);
 
       try {
         const decision = await api.post<DssEvaluationResponse>("/dss/evaluate", {
@@ -528,12 +607,13 @@ export function BookingRequestForm() {
           setDssNextAvailableSlot(decision.nextAvailableSlot ?? null);
           setCanProceed(Boolean(decision.canProceed));
         }
-      } catch {
+      } catch (error) {
         if (isMounted) {
           setDssResults([]);
           setDssConflicts([]);
           setDssNextAvailableSlot(null);
           setCanProceed(false);
+          setDssError(getApiErrorMessage(error, "Unable to check availability right now."));
         }
       } finally {
         if (isMounted) {
@@ -547,7 +627,7 @@ export function BookingRequestForm() {
     return () => {
       isMounted = false;
     };
-  }, [formData.venue, formData.date, formData.startTime, formData.endTime, formData.attendees, attachment, signatures, user?.ministryId, venues]);
+  }, [formData.venue, formData.date, formData.startTime, formData.endTime, formData.attendees, attachment, signatures, user?.ministryId, venues, dssRetryKey]);
 
   useEffect(() => {
     if (!formData.date) {
@@ -698,8 +778,9 @@ export function BookingRequestForm() {
         });
         navigate("/requester", { state: { message: "Draft saved successfully", filter: "Draft" } });
       } catch (error) {
-        setSubmitError("Unable to save draft right now.");
-        toast.error("Unable to save draft");
+        const message = getApiErrorMessage(error, "Unable to save draft right now.");
+        setSubmitError(message);
+        toast.error(message);
       } finally {
         setIsSubmitting(false);
       }
@@ -737,6 +818,16 @@ export function BookingRequestForm() {
 
     if (!isEndAfterStart(formData.startTime, formData.endTime)) {
       setSubmitError("End time must be later than start time.");
+      return;
+    }
+
+    if (new Date(combineDateAndTimeToIso(formData.date, formData.startTime)).getTime() <= Date.now()) {
+      setSubmitError("Start time is in the past. Please choose a future date and time.");
+      return;
+    }
+
+    if (signatures.some((signature) => signature.required && !signature.priestId)) {
+      setSubmitError("Please select a priest signatory for each required signature.");
       return;
     }
 
@@ -803,7 +894,7 @@ export function BookingRequestForm() {
         });
       }
 
-      toast.success("Request submitted successfully");
+      toast.success(isRevision ? "Request resubmitted successfully" : "Request submitted successfully");
 
       navigate("/requester", {
         state: {
@@ -811,15 +902,9 @@ export function BookingRequestForm() {
         },
       });
     } catch (error) {
-      const message =
-        error && typeof error === "object" && "response" in error
-          ? ((error as { response?: { data?: { error?: { message?: string }; message?: string } } }).response?.data?.error?.message ??
-            (error as { response?: { data?: { error?: { message?: string }; message?: string } } }).response?.data?.message)
-          : error instanceof Error
-            ? error.message
-            : "Unable to submit booking request";
-      setSubmitError(message || "Unable to submit booking request");
-      toast.error("Something went wrong. Please try again.");
+      const message = getApiErrorMessage(error, "Unable to submit booking request");
+      setSubmitError(message);
+      toast.error(message);
     } finally {
       setIsSubmitting(false);
     }
@@ -852,9 +937,10 @@ export function BookingRequestForm() {
   };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    handleAttachmentSelect(e.target.files?.[0] ?? null);
+    const file = e.target.files?.[0];
+    handleAttachmentSelect(file ?? null);
 
-    if (e.target.files?.[0]?.size > MAX_ATTACHMENT_SIZE_BYTES) {
+    if (file && file.size > MAX_ATTACHMENT_SIZE_BYTES) {
       e.target.value = "";
     }
   };
@@ -894,7 +980,7 @@ export function BookingRequestForm() {
   };
 
   const handlePriestSelection = (index: number, priestId: string) => {
-    const selectedPriest = priestSignatureOptions.find((option) => option.id === priestId);
+    const selectedPriest = priests.find((option) => option.id === priestId);
 
     setSignatures((current) => {
       const updated = [...current];
@@ -939,8 +1025,12 @@ export function BookingRequestForm() {
 
   const selectedVenue = venues.find((venue) => venue.id === formData.venue) ?? null;
   const daysUntilEvent = formData.date
-    ? Math.ceil((new Date(`${formData.date}T00:00:00`).getTime() - new Date(todayDateString).getTime()) / (24 * 60 * 60 * 1000))
+    ? Math.ceil((new Date(`${formData.date}T00:00:00`).getTime() - new Date(`${todayDateString}T00:00:00`).getTime()) / (24 * 60 * 60 * 1000))
     : null;
+  const endTimeError =
+    formData.startTime && formData.endTime && !isEndAfterStart(formData.startTime, formData.endTime)
+      ? "End time must be later than start time"
+      : null;
   const failedRules = dssResults.filter((result) => !result.passed);
   const hasShortNotice = typeof daysUntilEvent === "number" && daysUntilEvent < 3;
   const selectedVenueDemand = bookingRecommendations?.recommendations.find((message) => message.toLowerCase().includes("selected venue"));
@@ -1014,11 +1104,11 @@ export function BookingRequestForm() {
           <div>
             <h1 className="text-xs font-black tracking-widest uppercase flex items-center gap-2 text-[#0F3B8C] dark:text-blue-300">
               <CalendarIcon className="w-4 h-4 text-[#0F3B8C] dark:text-blue-300" />
-              {draftId ? "Edit Draft DSR Request" : "DSR Venue Request Form"}
+              {isRevision ? "Revise DSR Request" : draftId ? "Edit Draft DSR Request" : "DSR Venue Request Form"}
             </h1>
             <p className="mt-1 text-[10px] font-medium text-zinc-600 dark:text-zinc-400">Required fields, signed-letter upload, DSS validation, and duplicate detection are included.</p>
           </div>
-          <button onClick={() => navigate("/requester")} className="text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100 p-1.5 rounded-lg transition-colors duration-150">
+          <button type="button" aria-label="Close form" onClick={() => navigate("/requester")} className="text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100 p-1.5 rounded-lg transition-colors duration-150">
             <X className="w-5 h-5" />
           </button>
           </div>
@@ -1029,6 +1119,12 @@ export function BookingRequestForm() {
         <div>
           <div>
             <form onSubmit={(e) => handleSubmit(e, false)} className="space-y-6 text-left">
+              {isRevision && (
+                <div role="status" className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+                  <p className="font-bold">Changes requested: {revisionRemarks ?? "No remarks were provided."}</p>
+                  <p className="mt-1 text-xs">Update the request below, then resubmit it for approval.</p>
+                </div>
+              )}
               <div className="rounded-2xl border border-[#0F3B8C]/30 bg-gradient-to-br from-[#0F3B8C]/10 to-[#00A859]/5 p-4 shadow-sm">
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-center gap-2">
@@ -1062,7 +1158,7 @@ export function BookingRequestForm() {
                   name="venue"
                   value={formData.venue}
                   onChange={handleInputChange}
-                  className="w-full bg-zinc-50 dark:bg-[#18181b] border border-zinc-200 dark:border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs text-zinc-900 dark:text-zinc-100 outline-none"
+                  className="w-full bg-zinc-50 dark:bg-[#18181b] border border-zinc-200 dark:border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs text-zinc-900 dark:text-zinc-100 focus-visible:ring-2 focus-visible:ring-[#0F3B8C]/60"
                   required
                 >
                   <option value="">Select a venue</option>
@@ -1078,6 +1174,12 @@ export function BookingRequestForm() {
                     ))
                   )}
                 </select>
+                {venuesError && (
+                  <div role="alert" className={`mt-2 ${alertBoxClass}`}>
+                    <span>{venuesError}</span>
+                    <button type="button" onClick={() => void loadVenues()} className={retryButtonClass}>Retry</button>
+                  </div>
+                )}
               </div>
 
               {/* Expected Attendees */}
@@ -1098,7 +1200,7 @@ export function BookingRequestForm() {
                   placeholder={selectedVenue ? `Enter 1-${selectedVenue.capacity}` : "Enter expected headcount"}
                   value={formData.attendees}
                   onChange={handleInputChange}
-                  className="w-full bg-zinc-50 dark:bg-[#18181b] border border-zinc-200 dark:border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs text-zinc-900 dark:text-zinc-100 outline-none"
+                  className="w-full bg-zinc-50 dark:bg-[#18181b] border border-zinc-200 dark:border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs text-zinc-900 dark:text-zinc-100 focus-visible:ring-2 focus-visible:ring-[#0F3B8C]/60"
                   required
                 />
                 <p className="mt-2 text-[10px] text-zinc-400 dark:text-zinc-500">
@@ -1108,17 +1210,18 @@ export function BookingRequestForm() {
 
               {/* Date Picker */}
               <div className="relative">
-                <label className="block text-[10px] font-bold text-zinc-500 dark:text-zinc-400 uppercase tracking-widest mb-1.5">
+                <label htmlFor="event-date" className="block text-[10px] font-bold text-zinc-500 dark:text-zinc-400 uppercase tracking-widest mb-1.5">
                   Event Date <span className="text-rose-500">*</span>
                 </label>
                 <button
+                  id="event-date"
                   type="button"
                   onClick={() => {
                     setShowCalendar((current) => !current);
                     setShowStartTimePicker(false);
                     setShowEndTimePicker(false);
                   }}
-                  className="w-full bg-zinc-50 dark:bg-[#18181b] border border-zinc-200 dark:border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs text-zinc-900 dark:text-zinc-100 outline-none text-left flex items-center justify-between group"
+                  className="w-full bg-zinc-50 dark:bg-[#18181b] border border-zinc-200 dark:border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs text-zinc-900 dark:text-zinc-100 focus-visible:ring-2 focus-visible:ring-[#0F3B8C]/60 text-left flex items-center justify-between group"
                 >
                   <span className={formData.date ? "text-zinc-900 dark:text-zinc-100 font-medium" : "text-zinc-400 dark:text-zinc-500"}>
                     {formatDisplayDate(formData.date)}
@@ -1127,7 +1230,7 @@ export function BookingRequestForm() {
                 </button>
                 {showCalendar && (
                   <>
-                    <div className="fixed inset-0 z-40" onClick={() => setShowCalendar(false)} />
+                    <div aria-hidden="true" className="fixed inset-0 z-40" onClick={() => setShowCalendar(false)} />
                     <div className="absolute left-0 top-full z-50 mt-2 w-full overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-2xl dark:border-zinc-800 dark:bg-zinc-950">
                       <div className="flex items-center justify-between border-b border-zinc-200 px-3 py-2 dark:border-zinc-800">
                         <button
@@ -1207,13 +1310,14 @@ export function BookingRequestForm() {
               {/* Time Range */}
               <div className="grid grid-cols-2 gap-6">
                 <div className="relative">
-                  <label className="block text-[10px] font-bold text-zinc-500 dark:text-zinc-400 uppercase tracking-widest mb-1.5">
+                  <label htmlFor="start-time" className="block text-[10px] font-bold text-zinc-500 dark:text-zinc-400 uppercase tracking-widest mb-1.5">
                     Start Time <span className="text-rose-500">*</span>
                   </label>
                   <button
+                    id="start-time"
                     type="button"
                     onClick={openStartTimePicker}
-                    className="w-full bg-zinc-50 dark:bg-[#18181b] border border-zinc-200 dark:border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs text-zinc-900 dark:text-zinc-100 outline-none text-left flex items-center justify-between group"
+                    className="w-full bg-zinc-50 dark:bg-[#18181b] border border-zinc-200 dark:border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs text-zinc-900 dark:text-zinc-100 focus-visible:ring-2 focus-visible:ring-[#0F3B8C]/60 text-left flex items-center justify-between group"
                   >
                     <span className={formData.startTime ? "text-zinc-900 dark:text-zinc-100 font-medium" : "text-zinc-400 dark:text-zinc-500"}>
                       {formatDisplayTime(formData.startTime)}
@@ -1222,7 +1326,7 @@ export function BookingRequestForm() {
                   </button>
                   {showStartTimePicker && (
                     <>
-                      <div className="fixed inset-0 z-40" onClick={() => setShowStartTimePicker(false)} />
+                      <div aria-hidden="true" className="fixed inset-0 z-40" onClick={() => setShowStartTimePicker(false)} />
                       <div className="absolute left-0 top-full z-50 mt-2 w-full overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-2xl dark:border-zinc-800 dark:bg-zinc-950">
                         <div className="border-b border-zinc-200 px-3 py-2 dark:border-zinc-800">
                           <p className="text-[10px] font-black uppercase tracking-wider text-zinc-500 dark:text-zinc-400">Start Time</p>
@@ -1278,13 +1382,16 @@ export function BookingRequestForm() {
                   )}
                 </div>
                 <div className="relative">
-                  <label className="block text-[10px] font-bold text-zinc-500 dark:text-zinc-400 uppercase tracking-widest mb-1.5">
+                  <label htmlFor="end-time" className="block text-[10px] font-bold text-zinc-500 dark:text-zinc-400 uppercase tracking-widest mb-1.5">
                     End Time <span className="text-rose-500">*</span>
                   </label>
                   <button
+                    id="end-time"
                     type="button"
+                    aria-invalid={Boolean(endTimeError)}
+                    aria-describedby={endTimeError ? "end-time-error" : undefined}
                     onClick={openEndTimePicker}
-                    className="w-full bg-zinc-50 dark:bg-[#18181b] border border-zinc-200 dark:border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs text-zinc-900 dark:text-zinc-100 outline-none text-left flex items-center justify-between group"
+                    className="w-full bg-zinc-50 dark:bg-[#18181b] border border-zinc-200 dark:border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs text-zinc-900 dark:text-zinc-100 focus-visible:ring-2 focus-visible:ring-[#0F3B8C]/60 text-left flex items-center justify-between group"
                   >
                     <span className={formData.endTime ? "text-zinc-900 dark:text-zinc-100 font-medium" : "text-zinc-400 dark:text-zinc-500"}>
                       {formatDisplayTime(formData.endTime)}
@@ -1293,7 +1400,7 @@ export function BookingRequestForm() {
                   </button>
                   {showEndTimePicker && (
                     <>
-                      <div className="fixed inset-0 z-40" onClick={() => setShowEndTimePicker(false)} />
+                      <div aria-hidden="true" className="fixed inset-0 z-40" onClick={() => setShowEndTimePicker(false)} />
                       <div className="absolute left-0 top-full z-50 mt-2 w-full overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-2xl dark:border-zinc-800 dark:bg-zinc-950">
                         <div className="border-b border-zinc-200 px-3 py-2 dark:border-zinc-800">
                           <p className="text-[10px] font-black uppercase tracking-wider text-zinc-500 dark:text-zinc-400">End Time</p>
@@ -1349,8 +1456,11 @@ export function BookingRequestForm() {
                   )}
                 </div>
               </div>
-
-              
+              {endTimeError && (
+                <p id="end-time-error" role="alert" className="-mt-4 text-xs text-red-600 dark:text-red-400">
+                  {endTimeError}
+                </p>
+              )}
 
               {/* Purpose/Description */}
               <div>
@@ -1365,7 +1475,7 @@ export function BookingRequestForm() {
                   name="purpose"
                   value={formData.purpose}
                   onChange={handleInputChange}
-                  className="w-full bg-zinc-50 dark:bg-[#18181b] border border-zinc-200 dark:border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs text-zinc-900 dark:text-zinc-100 outline-none resize-none"
+                  className="w-full bg-zinc-50 dark:bg-[#18181b] border border-zinc-200 dark:border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs text-zinc-900 dark:text-zinc-100 focus-visible:ring-2 focus-visible:ring-[#0F3B8C]/60 resize-none"
                   required
                 >
                   <option value="">Select a specific event</option>
@@ -1386,7 +1496,7 @@ export function BookingRequestForm() {
                   htmlFor="attachment"
                   className="block text-[10px] font-bold text-zinc-500 dark:text-zinc-400 uppercase tracking-widest mb-1.5"
                 >
-                  Signed Request Letter *
+                  Signed Request Letter (optional)
                 </label>
                 <div
                   onDragEnter={(event) => {
@@ -1459,15 +1569,21 @@ export function BookingRequestForm() {
                 <div>
                   <div className="flex items-center gap-2 mb-3">
                     <Shield className="w-5 h-5 text-[#00A859]" />
-                    <label className="text-[10px] font-black uppercase tracking-widest text-zinc-500 dark:text-zinc-400">
+                    <h3 className="text-[10px] font-black uppercase tracking-widest text-zinc-500 dark:text-zinc-400">
                       Required Signatures
-                    </label>
+                    </h3>
                   </div>
                   
                    <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950/60 p-4">
                     <p className="text-xs text-zinc-500 dark:text-zinc-400 mb-4">
-                      Collect the following signatures before submission. You can still submit without all signatures, but approval may be delayed.
+                      Choose the priest who signs each item below. Required signatures must be complete before the request can be submitted.
                     </p>
+                    {priestsError && (
+                      <div role="alert" className={`mb-4 ${alertBoxClass}`}>
+                        <span>{priestsError}</span>
+                        <button type="button" onClick={() => void loadPriests()} className={retryButtonClass}>Retry</button>
+                      </div>
+                    )}
                     
                     <div className="space-y-3">
                       {signatures.map((signature, index) => (
@@ -1498,16 +1614,18 @@ export function BookingRequestForm() {
                                 </p>
                               )}
                               <div className="mt-3">
-                                <label className="block text-[10px] font-bold text-zinc-400 dark:text-zinc-500 uppercase mb-1">
+                                <label htmlFor={`priest-signatory-${index}`} className="block text-[10px] font-bold text-zinc-400 dark:text-zinc-500 uppercase mb-1">
                                   Priest Signatory
                                 </label>
                                 <select
+                                  id={`priest-signatory-${index}`}
+                                  disabled={priestsLoading}
                                   value={signature.priestId ?? ""}
                                   onChange={(event) => handlePriestSelection(index, event.target.value)}
-                                  className="w-full bg-zinc-50 dark:bg-[#18181b] border border-zinc-200 dark:border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs text-zinc-900 dark:text-zinc-100 outline-none"
+                                  className="w-full bg-zinc-50 dark:bg-[#18181b] border border-zinc-200 dark:border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs text-zinc-900 dark:text-zinc-100 focus-visible:ring-2 focus-visible:ring-[#0F3B8C]/60"
                                 >
-                                  <option value="">Select priest</option>
-                                  {priestSignatureOptions.map((priest) => (
+                                  <option value="">{priestsLoading ? "Loading priests..." : "Select priest"}</option>
+                                  {priests.map((priest) => (
                                     <option key={priest.id} value={priest.id}>
                                       {priest.name}
                                     </option>
@@ -1545,18 +1663,20 @@ export function BookingRequestForm() {
                         </div>
                       ))}
                     </div>
-
-                    {/* Signature Summary */}
-                    <div className="mt-4 pt-4 border-t border-zinc-200 dark:border-zinc-800 flex items-center justify-between text-sm">
-                      <span className="text-zinc-500 dark:text-zinc-400">
-                        {submitError ? (
-                          <p className="text-sm text-red-600" role="alert">
-                            {submitError}
-                          </p>
-                        ) : null}
-                      </span>
-                    </div>
                   </div>
+                </div>
+              )}
+
+              {dssError && (
+                <div role="alert" className={alertBoxClass}>
+                  <span>{dssError}</span>
+                  <button type="button" onClick={() => setDssRetryKey((key) => key + 1)} className={retryButtonClass}>Retry</button>
+                </div>
+              )}
+              {submitError && (
+                <div role="alert" className={alertBoxClass}>
+                  <AlertCircle className="h-4 w-4 shrink-0" />
+                  <span>{submitError}</span>
                 </div>
               )}
 
@@ -1568,7 +1688,7 @@ export function BookingRequestForm() {
                   className="order-3 flex items-center gap-2 px-5 py-2 rounded-xl bg-[#0F3B8C] text-white font-bold text-xs transition-all duration-150 hover:bg-[#0d3380] hover:text-white active:scale-95 dark:hover:bg-[#1a4fab] dark:hover:text-white disabled:opacity-60 disabled:cursor-not-allowed"
                 >
                   <Send className="w-4 h-4" />
-                  {isSubmitting ? "Submitting..." : isLoadingDraft ? "Loading Draft..." : dssChecking ? "Checking DSS..." : draftId ? "Submit Draft" : "Submit Request"}
+                  {isSubmitting ? "Submitting..." : isLoadingDraft ? "Loading Draft..." : dssChecking ? "Checking DSS..." : isRevision ? "Resubmit request" : draftId ? "Submit Draft" : "Submit Request"}
                 </button>
                 <button
                   type="button"
@@ -1581,7 +1701,7 @@ export function BookingRequestForm() {
                   }`}
                 >
                   <Save className="w-4 h-4" />
-                  {draftId ? "Update Draft" : "Save as Draft"}
+                  {isRevision ? "Save changes" : draftId ? "Update Draft" : "Save as Draft"}
                 </button>
                 <button
                   type="button"

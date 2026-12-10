@@ -6,6 +6,16 @@ import { formatRequestId } from "../../lib/requestId";
 import { fetchVenues, type LiveVenue } from "../../lib/venues";
 import api from "../../lib/api";
 import { useAuth } from "../../context/AuthContext";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "../components/ui/alert-dialog";
 import { AnimatedNumber, EmptyState, PageHeader, SkeletonRows } from "../components/ui/page";
 
 interface Attachment {
@@ -216,6 +226,9 @@ export function ApproverDashboard() {
   const [activeTab, setActiveTab] = useState<"queue" | "archive">("queue");
   const [selectedRequest, setSelectedRequest] = useState<Request | null>(null);
   const [remarks, setRemarks] = useState("");
+  const [remarksError, setRemarksError] = useState<string | null>(null);
+  const [confirmKind, setConfirmKind] = useState<"reject" | "revise" | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
   const [venues, setVenues] = useState<LiveVenue[]>([]);
   const [venuesLoading, setVenuesLoading] = useState(true);
   const [requestsLoading, setRequestsLoading] = useState(true);
@@ -386,7 +399,7 @@ export function ApproverDashboard() {
     return () => {
       isMounted = false;
     };
-  }, [authLoading, requestedReviewId]);
+  }, [authLoading, requestedReviewId, reloadKey]);
 
   useEffect(() => {
     let isMounted = true;
@@ -462,7 +475,7 @@ export function ApproverDashboard() {
     });
   };
 
-  const handleApprove = async () => {
+  const handleDecision = async (kind: "approve" | "reject" | "revise") => {
     if (!selectedRequest || isActionLoading) {
       return;
     }
@@ -473,84 +486,68 @@ export function ApproverDashboard() {
       return;
     }
 
+    const trimmedRemarks = remarks.trim();
+    if (kind !== "approve" && !trimmedRemarks) {
+      setRemarksError(kind === "reject" ? "Remarks are required to reject a request." : "Remarks are required to return a request for revision.");
+      return;
+    }
+
     const requestId = selectedRequest.id;
+    const endpoint = kind === "revise" ? "revise" : kind;
+    const doneLabel = kind === "approve" ? "Request approved" : kind === "reject" ? "Request rejected" : "Request returned for revision";
 
     try {
       setIsActionLoading(true);
       setActionError(null);
       setActionSuccess(null);
+      setRemarksError(null);
 
-      await api.post(`/approvals/${encodeURIComponent(requestId)}/approve`, {
-        remarks: remarks.trim() || undefined,
+      await api.post(`/approvals/${encodeURIComponent(requestId)}/${endpoint}`, {
+        remarks: trimmedRemarks || undefined,
       });
 
+      setRequests((currentRequests) => currentRequests.filter((request) => request.id !== requestId));
+      setSelectedRequest((currentSelected) =>
+        currentSelected?.id === requestId ? requests.find((request) => request.id !== requestId) ?? null : currentSelected,
+      );
       setRemarks("");
 
       try {
         await refreshQueue();
       } catch (refreshError) {
-          console.warn("Failed to refresh approval queue after approve");
+        console.warn(`Failed to refresh approval queue after ${kind}`);
       }
 
-      setActionSuccess("Request accepted successfully.");
-      toast.success("Request approved");
+      setActionSuccess(`${doneLabel}.`);
+      toast.success(doneLabel);
     } catch (error) {
-      console.warn("Failed to approve request");
-      setActionError("Unable to approve this request right now.");
-      toast.error("Something went wrong. Please try again.");
+      console.warn(`Failed to ${kind} request`);
+      const response = (error as { response?: { status?: number; data?: { error?: { message?: string } } } }).response;
+      const message = response?.data?.error?.message ?? `Unable to ${kind === "revise" ? "return" : kind} this request right now.`;
+      setActionError(message);
+      toast.error(message);
+
+      if (response?.status === 409) {
+        try {
+          await refreshQueue();
+        } catch (refreshError) {
+          console.warn("Failed to refresh approval queue after conflict");
+        }
+      }
     } finally {
       setIsActionLoading(false);
     }
   };
 
-  const handleReject = async () => {
-    if (!selectedRequest || isActionLoading) {
+  const requestRemarksAction = (kind: "reject" | "revise") => {
+    if (!remarks.trim()) {
+      setRemarksError(kind === "reject" ? "Remarks are required to reject a request." : "Remarks are required to return a request for revision.");
+      document.getElementById("remarks")?.focus();
       return;
     }
 
-    if (!isActionableQueueStatus(selectedRequest.queueStatus)) {
-      setActionError("This request has already been processed.");
-      await refreshQueue();
-      return;
-    }
-
-    const requestId = selectedRequest.id;
-
-    try {
-      setIsActionLoading(true);
-      setActionError(null);
-      setActionSuccess(null);
-
-      await api.post(`/approvals/${encodeURIComponent(requestId)}/reject`, {
-        remarks: remarks.trim() || "Rejected from approver dashboard",
-      });
-
-      setRequests((currentRequests) => currentRequests.filter((request) => request.id !== requestId));
-      setSelectedRequest((currentSelected) => {
-        if (currentSelected?.id !== requestId) {
-          return currentSelected;
-        }
-
-        const nextRequests = requests.filter((request) => request.id !== requestId);
-        return nextRequests[0] ?? null;
-      });
-      setRemarks("");
-
-      try {
-        await refreshQueue();
-      } catch (refreshError) {
-        console.warn("Failed to refresh approval queue after reject");
-      }
-
-      setActionSuccess("Request rejected successfully.");
-      toast.error("Request rejected");
-    } catch (error) {
-      console.warn("Failed to reject request");
-      setActionError("Unable to reject this request right now.");
-      toast.error("Something went wrong. Please try again.");
-    } finally {
-      setIsActionLoading(false);
-    }
+    setRemarksError(null);
+    setConfirmKind(kind);
   };
 
   const displayRequests = activeTab === "queue" ? requests : archivedRequests;
@@ -563,7 +560,7 @@ export function ApproverDashboard() {
       case "Under Review":
         return "bg-[#0F3B8C]/20 text-blue-300 border-[#0F3B8C]/30";
       default:
-        return "bg-[#C99700]/15 text-amber-300 border-[#C99700]/20";
+        return "bg-[#C99700]/15 text-amber-700 dark:text-amber-300 border-[#C99700]/20";
     }
   };
   const allKnownRequests = [...requests, ...archivedRequests];
@@ -669,7 +666,7 @@ export function ApproverDashboard() {
               <div className="flex items-center justify-between gap-3">
                 <div>
                   <h2 className="text-sm font-black text-zinc-900 dark:text-zinc-100">Live Venue Catalog</h2>
-                  <p className="text-[11px] text-zinc-500 dark:text-zinc-400">Shared source of truth for booking reviews</p>
+                  <p className="text-[11px] text-zinc-500 dark:text-zinc-400">Venues available for booking</p>
                 </div>
                 <span className="text-2xl font-bold text-[#00A859]">{venuesLoading ? "..." : <AnimatedNumber value={venues.length} />}</span>
               </div>
@@ -686,14 +683,20 @@ export function ApproverDashboard() {
             <div>
               <div className="flex items-center justify-between mb-3">
                 <h3 className="text-sm font-black text-zinc-900 dark:text-zinc-100">{activeTab === "queue" ? "Pending Requests" : "Archived Requests"}</h3>
-                <span className="text-[10px] font-black text-amber-300">{displayRequests.length} {activeTab === "queue" ? "pending" : "archived"}</span>
+                <span className="text-[10px] font-black text-amber-700 dark:text-amber-300">{displayRequests.length} {activeTab === "queue" ? "pending" : "archived"}</span>
               </div>
               {(activeTab === "queue" && requestsLoading) || (activeTab === "archive" && archiveLoading) ? (
                 <SkeletonRows rows={4} />
               ) : activeTab === "queue" && requestsError ? (
-                <div className="p-10 text-xs text-red-400">{requestsError}</div>
+                <div role="alert" className="flex flex-wrap items-center gap-3 p-10 text-xs text-red-500 dark:text-red-400">
+                  <span>{requestsError}</span>
+                  <button type="button" onClick={() => setReloadKey((key) => key + 1)} className="rounded-md border border-red-300 px-2 py-1 font-bold hover:bg-red-50 dark:border-red-500/40 dark:hover:bg-red-500/10">Retry</button>
+                </div>
               ) : activeTab === "archive" && archiveError ? (
-                <div className="p-10 text-xs text-red-400">{archiveError}</div>
+                <div role="alert" className="flex flex-wrap items-center gap-3 p-10 text-xs text-red-500 dark:text-red-400">
+                  <span>{archiveError}</span>
+                  <button type="button" onClick={() => setReloadKey((key) => key + 1)} className="rounded-md border border-red-300 px-2 py-1 font-bold hover:bg-red-50 dark:border-red-500/40 dark:hover:bg-red-500/10">Retry</button>
+                </div>
               ) : displayRequests.length > 0 ? (
                 <div className="space-y-2 max-h-[560px] overflow-y-auto pr-1">
                   {displayRequests.map((request) => (
@@ -735,7 +738,7 @@ export function ApproverDashboard() {
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                 <div className="p-4 rounded-2xl border bg-zinc-50 dark:bg-zinc-900/70 border-zinc-200 dark:border-zinc-800"><p className="text-[10px] uppercase font-black text-zinc-400 dark:text-zinc-500">Schedule</p><p className="text-sm font-black mt-1 text-zinc-900 dark:text-zinc-100">{selectedRequest.date}</p><p className="text-[10px] text-zinc-400 dark:text-zinc-500">{selectedRequest.time}</p></div>
                 <div className="p-4 rounded-2xl border bg-zinc-50 dark:bg-zinc-900/70 border-zinc-200 dark:border-zinc-800"><p className="text-[10px] uppercase font-black text-zinc-400 dark:text-zinc-500">Requester</p><p className="text-sm font-black mt-1 text-zinc-900 dark:text-zinc-100">{selectedRequest.requester}</p><p className="text-[10px] text-zinc-400 dark:text-zinc-500">Submitted {selectedRequest.submittedDate}</p></div>
-                <div className="p-4 rounded-2xl border bg-zinc-50 dark:bg-zinc-900/70 border-zinc-200 dark:border-zinc-800"><p className="text-[10px] uppercase font-black text-zinc-400 dark:text-zinc-500">Approved By</p><select disabled value={selectedRequest?.approvedById ?? ""} className="mt-1 w-full bg-white dark:bg-[#18181b] border border-zinc-200 dark:border-zinc-800 rounded-xl px-3.5 py-2.5 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none focus:ring-1 focus:ring-[#0F3B8C]"><option value="">{selectedRequest?.approvedByName ?? "Not yet approved"}</option>{priests.map((priest) => (<option key={priest.id} value={priest.id}>{priest.name}</option>))}</select></div>
+                <div className="p-4 rounded-2xl border bg-zinc-50 dark:bg-zinc-900/70 border-zinc-200 dark:border-zinc-800"><p className="text-[10px] uppercase font-black text-zinc-400 dark:text-zinc-500">Approved By</p><p className="text-sm font-black mt-1 text-zinc-900 dark:text-zinc-100">{selectedRequest?.approvedByName ?? "Not yet approved"}</p></div>
               </div>
 
               {activeTab === "queue" && (
@@ -773,9 +776,9 @@ export function ApproverDashboard() {
                         <p className="mt-2 text-sm leading-relaxed text-zinc-700 dark:text-zinc-300">{decisionExplanation}</p>
                       </div>
                       <div className="grid grid-cols-3 gap-2">
-                        <button onClick={handleApprove} disabled={isActionLoading} className={`py-3 rounded-xl bg-[#00A859] text-white hover:bg-[#009950] hover:text-white dark:hover:bg-[#00bf65] dark:hover:text-white font-bold text-xs flex items-center justify-center gap-1 disabled:opacity-60 transition-all duration-150 active:scale-95 ${actionButtonClass("approve")}`}><CheckCircle className="w-4 h-4" />{isActionLoading ? "Processing..." : "Approve"}</button>
-                        <button type="button" disabled className={`py-3 rounded-xl bg-orange-500/15 text-orange-500 border border-orange-500/20 font-bold text-xs disabled:opacity-50 ${actionButtonClass("return")}`}>Return</button>
-                        <button onClick={handleReject} disabled={isActionLoading} className={`py-3 rounded-xl bg-red-500/15 text-red-500 hover:bg-red-500/25 hover:text-red-600 dark:bg-red-500/15 dark:text-red-400 dark:hover:bg-red-500/30 dark:hover:text-red-300 border border-red-500/20 font-bold text-xs flex items-center justify-center gap-1 disabled:opacity-60 transition-all duration-150 active:scale-95 ${actionButtonClass("reject")}`}><XCircle className="w-4 h-4" />{isActionLoading ? "Processing..." : "Reject"}</button>
+                        <button onClick={() => void handleDecision("approve")} disabled={isActionLoading} className={`py-3 rounded-xl bg-[#00A859] text-white hover:bg-[#009950] hover:text-white dark:hover:bg-[#00bf65] dark:hover:text-white font-bold text-xs flex items-center justify-center gap-1 disabled:opacity-60 transition-all duration-150 active:scale-95 ${actionButtonClass("approve")}`}><CheckCircle className="w-4 h-4" />{isActionLoading ? "Processing..." : "Approve"}</button>
+                        <button type="button" onClick={() => requestRemarksAction("revise")} disabled={isActionLoading} className={`py-3 rounded-xl bg-orange-500/15 text-orange-600 dark:text-orange-400 hover:bg-orange-500/25 border border-orange-500/20 font-bold text-xs disabled:opacity-60 transition-all duration-150 active:scale-95 ${actionButtonClass("return")}`}>Return</button>
+                        <button onClick={() => requestRemarksAction("reject")} disabled={isActionLoading} className={`py-3 rounded-xl bg-red-500/15 text-red-500 hover:bg-red-500/25 hover:text-red-600 dark:bg-red-500/15 dark:text-red-400 dark:hover:bg-red-500/30 dark:hover:text-red-300 border border-red-500/20 font-bold text-xs flex items-center justify-center gap-1 disabled:opacity-60 transition-all duration-150 active:scale-95 ${actionButtonClass("reject")}`}><XCircle className="w-4 h-4" />{isActionLoading ? "Processing..." : "Reject"}</button>
                       </div>
                     </div>
                   )}
@@ -909,16 +912,24 @@ export function ApproverDashboard() {
                       htmlFor="remarks"
                       className="block text-[10px] font-black uppercase text-zinc-400 dark:text-zinc-500 mb-2"
                     >
-                      Remarks (Optional)
+                      Remarks <span className="font-bold normal-case">(optional for Approve; required for Reject / Return for revision)</span>
                     </label>
                     <textarea
                       id="remarks"
                       value={remarks}
-                      onChange={(e) => setRemarks(e.target.value)}
+                      onChange={(e) => {
+                        setRemarks(e.target.value);
+                        setRemarksError(null);
+                      }}
+                      aria-invalid={Boolean(remarksError)}
+                      aria-describedby={remarksError ? "remarks-error" : undefined}
                       rows={3}
                       className="w-full bg-zinc-50 dark:bg-[#18181b] border border-zinc-200 dark:border-zinc-800 rounded-xl px-3.5 py-2.5 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none focus:ring-1 focus:ring-[#0F3B8C] resize-none"
                       placeholder="Add any notes or comments"
                     />
+                    {remarksError && (
+                      <p id="remarks-error" role="alert" className="mt-2 text-xs font-bold text-red-600 dark:text-red-400">{remarksError}</p>
+                    )}
                   </div>
                 )}
 
@@ -934,6 +945,31 @@ export function ApproverDashboard() {
           )}
         </div>
       </div>
+      <AlertDialog open={confirmKind !== null} onOpenChange={(open) => { if (!open) setConfirmKind(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{confirmKind === "revise" ? "Return this request for revision?" : "Reject this request?"}</AlertDialogTitle>
+            <AlertDialogDescription asChild>
+              <div>
+                <p>
+                  {confirmKind === "revise"
+                    ? "The requester will be asked to update and resubmit it."
+                    : "The requester will be notified that the request was rejected."}
+                </p>
+                <p className="mt-2 whitespace-pre-wrap rounded-md bg-zinc-100 p-2 text-zinc-800 dark:bg-zinc-800 dark:text-zinc-200">
+                  Remarks: {remarks.trim()}
+                </p>
+              </div>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={() => { if (confirmKind) void handleDecision(confirmKind); }}>
+              {confirmKind === "revise" ? "Return for revision" : "Reject"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

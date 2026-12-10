@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { toast } from "sonner";
 import { CheckCircle, XCircle, FileText, User, Calendar as CalendarIcon, Paperclip, Download, AlertCircle, CheckCircle2, Brain, TrendingUp, Shield, AlertTriangle, Sparkles, ArrowLeft } from "lucide-react";
@@ -16,8 +16,9 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "../components/ui/alert-dialog";
-import { AnimatedNumber, EmptyState, PageHeader, SkeletonRows } from "../components/ui/page";
-import { statusBadgeClass } from "../../lib/status";
+import { AnimatedNumber, EmptyState, ErrorState, PageHeader, SkeletonBlock, SkeletonRows } from "../components/ui/page";
+import { Tabs, TabsList, TabsTrigger } from "../components/ui/tabs";
+import { statusBadgeClass, statusLabel } from "../../lib/status";
 
 interface Attachment {
   id: string;
@@ -92,6 +93,7 @@ interface Request {
   queueStatus: "PENDING" | "SECRETARY_REVIEW" | "APPROVED" | "REJECTED" | "REVISION_REQUESTED";
   status: "Approved" | "Rejected" | "Pending" | "Under Review";
   submittedDate: string;
+  createdAt?: string;
   attachments?: Attachment[];
   signatures?: Signature[];
   dssRecommendation?: DSSRecommendation;
@@ -217,6 +219,16 @@ function isActionableQueueStatus(status: Request["queueStatus"]) {
   return status === "PENDING" || status === "SECRETARY_REVIEW";
 }
 
+function oldestFirst(list: Request[]) {
+  return [...list].sort((a, b) => new Date(a.createdAt ?? 0).getTime() - new Date(b.createdAt ?? 0).getTime());
+}
+
+function waitingLabel(createdAt?: string) {
+  if (!createdAt) return "Waiting";
+  const hours = Math.max(0, Math.floor((Date.now() - new Date(createdAt).getTime()) / 3_600_000));
+  return hours >= 24 ? `Waiting ${Math.floor(hours / 24)}d` : `Waiting ${hours}h`;
+}
+
 export function ApproverDashboard() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -228,7 +240,8 @@ export function ApproverDashboard() {
   const [selectedRequest, setSelectedRequest] = useState<Request | null>(null);
   const [remarks, setRemarks] = useState("");
   const [remarksError, setRemarksError] = useState<string | null>(null);
-  const [confirmKind, setConfirmKind] = useState<"reject" | "revise" | null>(null);
+  const [confirmKind, setConfirmKind] = useState<"approve" | "reject" | "revise" | null>(null);
+  const detailRef = useRef<HTMLDivElement>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [venues, setVenues] = useState<LiveVenue[]>([]);
   const [venuesLoading, setVenuesLoading] = useState(true);
@@ -294,6 +307,7 @@ export function ApproverDashboard() {
           queueStatus: request.status as Request["queueStatus"],
           status: mapApprovalStatus(request.status),
           submittedDate: formatDateTime(request.createdAt),
+          createdAt: request.createdAt,
           attachments: request.attachments ?? [],
           signatures: request.signatures ?? [],
           eventReport: request.eventReport ?? null,
@@ -305,14 +319,14 @@ export function ApproverDashboard() {
           setRequests(liveRequests);
           setSelectedRequest((currentSelected) => {
             if (requestedReviewId) {
-              return liveRequests.find((request) => request.id === requestedReviewId) ?? liveRequests[0] ?? null;
+              return liveRequests.find((request) => request.id === requestedReviewId) ?? oldestFirst(liveRequests)[0] ?? null;
             }
 
             if (!currentSelected) {
-              return liveRequests[0] ?? null;
+              return oldestFirst(liveRequests)[0] ?? null;
             }
 
-            return liveRequests.find((request) => request.id === currentSelected.id) ?? liveRequests[0] ?? null;
+            return liveRequests.find((request) => request.id === currentSelected.id) ?? oldestFirst(liveRequests)[0] ?? null;
           });
         }
       } catch (error) {
@@ -369,6 +383,7 @@ export function ApproverDashboard() {
           queueStatus: request.status as Request["queueStatus"],
           status: mapApprovalStatus(request.status),
           submittedDate: formatDateTime(request.createdAt),
+          createdAt: request.createdAt,
           attachments: request.attachments ?? [],
           signatures: request.signatures ?? [],
           eventReport: request.eventReport ?? null,
@@ -474,6 +489,7 @@ export function ApproverDashboard() {
       queueStatus: request.status as Request["queueStatus"],
       status: mapApprovalStatus(request.status),
       submittedDate: formatDateTime(request.createdAt),
+          createdAt: request.createdAt,
       attachments: request.attachments ?? [],
       signatures: request.signatures ?? [],
       eventReport: request.eventReport ?? null,
@@ -482,10 +498,10 @@ export function ApproverDashboard() {
     setRequests(liveRequests);
     setSelectedRequest((currentSelected) => {
       if (!currentSelected) {
-        return liveRequests[0] ?? null;
+        return oldestFirst(liveRequests)[0] ?? null;
       }
 
-      return liveRequests.find((request) => request.id === currentSelected.id) ?? liveRequests[0] ?? null;
+      return liveRequests.find((request) => request.id === currentSelected.id) ?? oldestFirst(liveRequests)[0] ?? null;
     });
   };
 
@@ -556,7 +572,9 @@ export function ApproverDashboard() {
   const requestRemarksAction = (kind: "reject" | "revise") => {
     if (!remarks.trim()) {
       setRemarksError(kind === "reject" ? "Remarks are required to reject a request." : "Remarks are required to return a request for revision.");
-      document.getElementById("remarks")?.focus();
+      const field = document.getElementById("remarks");
+      field?.focus();
+      field?.scrollIntoView({ block: "center" });
       return;
     }
 
@@ -564,7 +582,7 @@ export function ApproverDashboard() {
     setConfirmKind(kind);
   };
 
-  const displayRequests = activeTab === "queue" ? requests : archivedRequests;
+  const displayRequests = activeTab === "queue" ? oldestFirst(requests) : archivedRequests;
   const allKnownRequests = [...requests, ...archivedRequests];
   const requesterHistory = selectedRequest
     ? allKnownRequests.filter((request) => request.requester === selectedRequest.requester && request.id !== selectedRequest.id)
@@ -624,15 +642,23 @@ export function ApproverDashboard() {
       : recommendedAction === "approve"
         ? "You can approve this request because the key checks are complete and no scheduling conflict is visible."
         : "You should review this carefully because the available checks are mixed or incomplete.";
-  const actionButtonClass = (action: "approve" | "return" | "reject") => {
-    const isRecommended = recommendedAction === action;
-    return isRecommended ? "scale-[1.02] opacity-100 ring-2 ring-[#0F3B8C]/25" : "opacity-55 hover:opacity-100";
+  const handleTabChange = (value: string) => {
+    const tab = value === "archive" ? "archive" : "queue";
+    setActiveTab(tab);
+    setSelectedRequest(tab === "queue" ? oldestFirst(requests)[0] ?? null : null);
+  };
+  const selectRequest = (request: Request) => {
+    setSelectedRequest(request);
+    if (window.matchMedia("(max-width: 1023px)").matches) {
+      const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      requestAnimationFrame(() => detailRef.current?.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" }));
+    }
   };
 
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <PageHeader title="Pending Approvals" description="Review and approve or reject booking requests." />
+        <PageHeader title="Pending Approvals" description="Pick a request, check the smart assistant's advice, then approve, return for changes, or reject." />
         {returnToAdmin && (
           <button
             type="button"
@@ -648,20 +674,64 @@ export function ApproverDashboard() {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         <div className="lg:col-span-4 space-y-4">
           {actionSuccess && (
-            <div className="bg-[#00A859]/10 border border-[#00A859]/20 text-[#00A859] rounded-xl px-4 py-3 text-xs font-bold">
+            <div role="status" className="bg-[#00A859]/10 border border-[#00A859]/20 text-green-800 dark:text-green-300 rounded-xl px-4 py-3 text-xs font-bold">
               {actionSuccess}
             </div>
           )}
 
           {actionError && (
-            <div className="bg-red-500/10 border border-red-500/20 text-red-400 rounded-xl px-4 py-3 text-xs font-bold">
+            <div role="alert" className="bg-red-500/10 border border-red-500/20 text-red-700 dark:text-red-300 rounded-xl px-4 py-3 text-xs font-bold">
               {actionError}
             </div>
           )}
           <div className="rounded-3xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950/60 backdrop-blur-md p-5 space-y-4 shadow-sm">
-            <div className="flex flex-wrap gap-2">
-              <button onClick={() => { setActiveTab("queue"); setSelectedRequest(requests[0] ?? null); }} className={`px-3 py-1.5 rounded-full text-[10px] font-black border transition-colors duration-150 ${activeTab === "queue" ? "bg-[#0F3B8C] text-white hover:bg-[#0d3380] hover:text-white dark:hover:bg-[#1a4fab] dark:hover:text-white border-[#0F3B8C]" : "bg-white dark:bg-zinc-950 text-zinc-500 dark:text-zinc-400 border-zinc-200 dark:border-zinc-800 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"}`}>Queue ({requests.length})</button>
-              <button onClick={() => { setActiveTab("archive"); setSelectedRequest(archivedRequests[0] ?? null); }} className={`px-3 py-1.5 rounded-full text-[10px] font-black border transition-colors duration-150 ${activeTab === "archive" ? "bg-[#0F3B8C] text-white hover:bg-[#0d3380] hover:text-white dark:hover:bg-[#1a4fab] dark:hover:text-white border-[#0F3B8C]" : "bg-white dark:bg-zinc-950 text-zinc-500 dark:text-zinc-400 border-zinc-200 dark:border-zinc-800 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"}`}>Archive ({archivedRequests.length})</button>
+            <Tabs value={activeTab} onValueChange={handleTabChange}>
+              <TabsList className="w-full">
+                <TabsTrigger value="queue">Queue ({requests.length})</TabsTrigger>
+                <TabsTrigger value="archive">Decided ({archivedRequests.length})</TabsTrigger>
+              </TabsList>
+            </Tabs>
+
+            <div>
+              <div className="flex items-center justify-between mb-3">
+                <h3 className="text-sm font-black text-zinc-900 dark:text-zinc-100">{activeTab === "queue" ? "Pending Requests" : "Decided Requests"}</h3>
+                <span className="text-xs font-black text-amber-700 dark:text-amber-300">{displayRequests.length} {activeTab === "queue" ? "pending" : "decided"}</span>
+              </div>
+              {(activeTab === "queue" && requestsLoading) || (activeTab === "archive" && archiveLoading) ? (
+                <SkeletonRows rows={4} />
+              ) : activeTab === "queue" && requestsError ? (
+                <ErrorState message={requestsError} onRetry={() => setReloadKey((key) => key + 1)} />
+              ) : activeTab === "archive" && archiveError ? (
+                <ErrorState message={archiveError} onRetry={() => setReloadKey((key) => key + 1)} />
+              ) : displayRequests.length > 0 ? (
+                <div className="space-y-2 max-h-[560px] overflow-y-auto pr-1">
+                  {displayRequests.map((request) => (
+                    <button key={request.id} onClick={() => selectRequest(request)} aria-current={selectedRequest?.id === request.id ? "true" : undefined} className={`w-full text-left p-4 rounded-2xl border border-l-4 transition-colors duration-150 ${selectedRequest?.id === request.id ? "border-[#0F3B8C] ring-2 ring-[#0F3B8C]/25 bg-[#0F3B8C]/5 dark:bg-[#0F3B8C]/15" : "border-zinc-200 border-l-zinc-200 dark:border-zinc-800 dark:border-l-zinc-800 bg-transparent hover:border-[#0F3B8C]/30 hover:border-l-[#0F3B8C] hover:bg-zinc-50 dark:hover:bg-zinc-900/70"}`}>
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="text-xs font-mono font-black text-zinc-400 dark:text-zinc-500">{formatRequestId(request.id)}</p>
+                          <p className="text-xs font-black truncate text-zinc-900 dark:text-zinc-100">{request.venue}</p>
+                          <p className="text-[11px] truncate mt-1 text-zinc-500 dark:text-zinc-400">{request.purpose}</p>
+                          <p className="text-[11px] truncate text-zinc-500 dark:text-zinc-400">{request.requester}</p>
+                        </div>
+                        {activeTab === "queue" ? (
+                          <span className={`shrink-0 px-2.5 py-1 text-xs font-black rounded-full border ${statusBadgeClass(request.queueStatus)}`}>{waitingLabel(request.createdAt)}</span>
+                        ) : (
+                          <span className={`shrink-0 px-2.5 py-1 text-xs font-black rounded-full border ${statusBadgeClass(request.status)}`}>{statusLabel(request.status)}</span>
+                        )}
+                      </div>
+                      <div className="grid grid-cols-2 gap-2 mt-3 text-xs text-zinc-400 dark:text-zinc-500">
+                        <span className="flex items-center gap-1"><CalendarIcon className="w-3 h-3" /> {request.date}</span>
+                        <span className="flex items-center gap-1"><TrendingUp className="w-3 h-3" /> {request.time}</span>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              ) : activeTab === "queue" ? (
+                <EmptyState icon={CheckCircle2} title="No requests waiting" description="New requests will appear here automatically. Check the Decided tab for past decisions." />
+              ) : (
+                <EmptyState icon={CheckCircle2} title="No decided requests" description="Requests you approve, return, or reject will appear here." />
+              )}
             </div>
 
             <div className="rounded-2xl p-4 border bg-zinc-50 dark:bg-zinc-900/70 border-zinc-200 dark:border-zinc-800">
@@ -675,100 +745,67 @@ export function ApproverDashboard() {
               <div className="grid grid-cols-2 gap-2 mt-3">
                 {venues.slice(0, 4).map((venue) => (
                   <div key={venue.id} className="rounded-xl px-3 py-2 border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950/50">
-                    <p className="text-[10px] font-black truncate text-zinc-900 dark:text-zinc-200">{venue.name}</p>
-                    <p className="text-[9px] text-zinc-400 dark:text-zinc-500">{venue.capacity} seats</p>
+                    <p className="text-xs font-black truncate text-zinc-900 dark:text-zinc-200">{venue.name}</p>
+                    <p className="text-xs text-zinc-400 dark:text-zinc-500">{venue.capacity} seats</p>
                   </div>
                 ))}
               </div>
             </div>
-
-            <div>
-              <div className="flex items-center justify-between mb-3">
-                <h3 className="text-sm font-black text-zinc-900 dark:text-zinc-100">{activeTab === "queue" ? "Pending Requests" : "Archived Requests"}</h3>
-                <span className="text-[10px] font-black text-amber-700 dark:text-amber-300">{displayRequests.length} {activeTab === "queue" ? "pending" : "archived"}</span>
-              </div>
-              {(activeTab === "queue" && requestsLoading) || (activeTab === "archive" && archiveLoading) ? (
-                <SkeletonRows rows={4} />
-              ) : activeTab === "queue" && requestsError ? (
-                <div role="alert" className="flex flex-wrap items-center gap-3 p-10 text-xs text-red-500 dark:text-red-400">
-                  <span>{requestsError}</span>
-                  <button type="button" onClick={() => setReloadKey((key) => key + 1)} className="rounded-md border border-red-300 px-2 py-1 font-bold hover:bg-red-50 dark:border-red-500/40 dark:hover:bg-red-500/10">Retry</button>
-                </div>
-              ) : activeTab === "archive" && archiveError ? (
-                <div role="alert" className="flex flex-wrap items-center gap-3 p-10 text-xs text-red-500 dark:text-red-400">
-                  <span>{archiveError}</span>
-                  <button type="button" onClick={() => setReloadKey((key) => key + 1)} className="rounded-md border border-red-300 px-2 py-1 font-bold hover:bg-red-50 dark:border-red-500/40 dark:hover:bg-red-500/10">Retry</button>
-                </div>
-              ) : displayRequests.length > 0 ? (
-                <div className="space-y-2 max-h-[560px] overflow-y-auto pr-1">
-                  {displayRequests.map((request) => (
-                    <button key={request.id} onClick={() => setSelectedRequest(request)} className={`w-full text-left p-4 rounded-2xl border border-l-4 transition-colors duration-150 ${selectedRequest?.id === request.id ? "border-[#0F3B8C] ring-2 ring-[#0F3B8C]/25 bg-[#0F3B8C]/5 dark:bg-[#0F3B8C]/15" : "border-zinc-200 border-l-zinc-200 dark:border-zinc-800 dark:border-l-zinc-800 bg-transparent hover:border-[#0F3B8C]/30 hover:border-l-[#0F3B8C] hover:bg-zinc-50 dark:hover:bg-zinc-900/70"}`}>
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="min-w-0">
-                          <p className="text-[10px] font-mono font-black text-zinc-400 dark:text-zinc-500">{formatRequestId(request.id)}</p>
-                          <p className="text-xs font-black truncate text-zinc-900 dark:text-zinc-100">{request.venue}</p>
-                          <p className="text-[11px] truncate mt-1 text-zinc-500 dark:text-zinc-400">{request.purpose}</p>
-                        </div>
-                        <span className={`shrink-0 px-2.5 py-1 text-[10px] font-black rounded-full border ${statusBadgeClass(request.status)}`}>{request.status}</span>
-                      </div>
-                      <div className="grid grid-cols-2 gap-2 mt-3 text-[10px] text-zinc-400 dark:text-zinc-500">
-                        <span className="flex items-center gap-1"><CalendarIcon className="w-3 h-3" /> {request.date}</span>
-                        <span className="flex items-center gap-1"><TrendingUp className="w-3 h-3" /> {request.time}</span>
-                      </div>
-                    </button>
-                  ))}
-                </div>
-              ) : (
-                <EmptyState icon={CheckCircle2} title={`No ${activeTab === "queue" ? "pending" : "archived"} requests`} description="Requests that need action will appear here." />
-              )}
-            </div>
           </div>
         </div>
 
-        <div className="lg:col-span-8 space-y-4">
+        <div ref={detailRef} className="lg:col-span-8 space-y-4 scroll-mt-4">
           {selectedRequest ? (
             <div className="rounded-3xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950/60 backdrop-blur-md p-5 space-y-5 shadow-sm">
               <div className="flex flex-col md:flex-row md:items-start md:justify-between gap-3 border-b border-zinc-200 dark:border-zinc-800 pb-4">
                 <div>
-                  <p className="text-[10px] font-mono font-black text-zinc-400 dark:text-zinc-500">{formatRequestId(selectedRequest.id)}</p>
+                  <p className="text-xs font-mono font-black text-zinc-400 dark:text-zinc-500">{formatRequestId(selectedRequest.id)}</p>
                   <h2 className="text-xl font-black text-zinc-900 dark:text-zinc-100">{selectedRequest.purpose}</h2>
                   <p className="text-xs mt-1 text-zinc-500 dark:text-zinc-400">{selectedRequest.venue} • {selectedRequest.requester}</p>
                 </div>
-                <span className={`px-2.5 py-1 text-[10px] font-black rounded-full border ${statusBadgeClass(selectedRequest.status)}`}>{selectedRequest.status}</span>
+                <span className={`px-2.5 py-1 text-xs font-black rounded-full border ${statusBadgeClass(selectedRequest.status)}`}>{statusLabel(selectedRequest.status)}</span>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                <div className="p-4 rounded-2xl border bg-zinc-50 dark:bg-zinc-900/70 border-zinc-200 dark:border-zinc-800"><p className="text-[10px] uppercase font-black text-zinc-400 dark:text-zinc-500">Schedule</p><p className="text-sm font-black mt-1 text-zinc-900 dark:text-zinc-100">{selectedRequest.date}</p><p className="text-[10px] text-zinc-400 dark:text-zinc-500">{selectedRequest.time}</p></div>
-                <div className="p-4 rounded-2xl border bg-zinc-50 dark:bg-zinc-900/70 border-zinc-200 dark:border-zinc-800"><p className="text-[10px] uppercase font-black text-zinc-400 dark:text-zinc-500">Requester</p><p className="text-sm font-black mt-1 text-zinc-900 dark:text-zinc-100">{selectedRequest.requester}</p><p className="text-[10px] text-zinc-400 dark:text-zinc-500">Submitted {selectedRequest.submittedDate}</p></div>
-                <div className="p-4 rounded-2xl border bg-zinc-50 dark:bg-zinc-900/70 border-zinc-200 dark:border-zinc-800"><p className="text-[10px] uppercase font-black text-zinc-400 dark:text-zinc-500">Approved By</p><p className="text-sm font-black mt-1 text-zinc-900 dark:text-zinc-100">{selectedRequest?.approvedByName ?? "Not yet approved"}</p></div>
+                <div className="p-4 rounded-2xl border bg-zinc-50 dark:bg-zinc-900/70 border-zinc-200 dark:border-zinc-800"><p className="text-xs uppercase font-black text-zinc-400 dark:text-zinc-500">Schedule</p><p className="text-sm font-black mt-1 text-zinc-900 dark:text-zinc-100">{selectedRequest.date}</p><p className="text-xs text-zinc-400 dark:text-zinc-500">{selectedRequest.time}</p></div>
+                <div className="p-4 rounded-2xl border bg-zinc-50 dark:bg-zinc-900/70 border-zinc-200 dark:border-zinc-800"><p className="text-xs uppercase font-black text-zinc-400 dark:text-zinc-500">Requester</p><p className="text-sm font-black mt-1 text-zinc-900 dark:text-zinc-100">{selectedRequest.requester}</p><p className="text-xs text-zinc-400 dark:text-zinc-500">Submitted {selectedRequest.submittedDate}</p></div>
+                <div className="p-4 rounded-2xl border bg-zinc-50 dark:bg-zinc-900/70 border-zinc-200 dark:border-zinc-800"><p className="text-xs uppercase font-black text-zinc-400 dark:text-zinc-500">Approved By</p><p className="text-sm font-black mt-1 text-zinc-900 dark:text-zinc-100">{selectedRequest?.approvedByName ?? "Not yet approved"}</p></div>
               </div>
 
               {activeTab === "queue" && (
                 <div className="rounded-2xl border border-[#0F3B8C]/30 bg-gradient-to-br from-[#0F3B8C]/10 to-[#00A859]/5 p-4">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <h3 className="text-sm font-bold flex items-center gap-2 text-zinc-900 dark:text-zinc-100"><Sparkles className="w-4 h-4 text-[#C99700]" /> Smart Decision Assistant</h3>
-                    <span className="rounded-full bg-white/80 px-3 py-1 text-[10px] font-black text-[#0F3B8C] ring-1 ring-[#0F3B8C]/15 dark:bg-zinc-950/60 dark:text-blue-300">
+                    <span title="How sure the assistant is. Advisory only — you decide." className="rounded-full bg-white/80 px-3 py-1 text-xs font-black text-[#0F3B8C] ring-1 ring-[#0F3B8C]/15 dark:bg-zinc-950/60 dark:text-blue-300">
                       {dssLoading ? "Evaluating" : selectedRequest.dssRecommendation ? `${selectedRequest.dssRecommendation.confidence}% confidence` : "Not enough data yet"}
                     </span>
                   </div>
                   <div className="my-3 border-t border-zinc-200 dark:border-zinc-800" />
-                  {dssError ? (
-                    <p className="text-sm text-[#92400E] dark:text-amber-300">{dssError}</p>
+                  {dssLoading ? (
+                    <div className="space-y-3" aria-busy="true">
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+                        <SkeletonBlock className="h-24" />
+                        <SkeletonBlock className="h-24" />
+                        <SkeletonBlock className="h-24" />
+                      </div>
+                      <SkeletonBlock className="h-16" />
+                    </div>
                   ) : (
                     <div className="space-y-3">
+                      {dssError && <ErrorState message={dssError} />}
                       <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
                         <div className="rounded-xl border border-zinc-200 bg-white/80 p-3 dark:border-zinc-800 dark:bg-zinc-950/50">
-                          <p className="text-[10px] font-black uppercase text-zinc-500 dark:text-zinc-400">Conflict Analysis</p>
+                          <p className="text-xs font-black uppercase text-zinc-500 dark:text-zinc-400">Conflict Analysis</p>
                           <p className={`mt-1 text-xs font-bold ${conflictLabel ? "text-red-700 dark:text-red-300" : "text-[#007a41] dark:text-[#00A859]"}`}>{conflictLabel ? "Conflict detected" : "No scheduling conflict"}</p>
                           <p className="mt-1 text-[11px] text-zinc-500 dark:text-zinc-400">{conflictLabel ?? `${selectedRequest.venue} is clear for ${selectedRequest.time}.`}</p>
                         </div>
                         <div className="rounded-xl border border-zinc-200 bg-white/80 p-3 dark:border-zinc-800 dark:bg-zinc-950/50">
-                          <p className="text-[10px] font-black uppercase text-zinc-500 dark:text-zinc-400">Requester History</p>
+                          <p className="text-xs font-black uppercase text-zinc-500 dark:text-zinc-400">Requester History</p>
                           <p className="mt-1 text-xs font-bold text-zinc-900 dark:text-zinc-100">{requesterHistory.length === 0 ? "First-time requester" : `${requesterHistory.length} past request${requesterHistory.length === 1 ? "" : "s"}`}</p>
                           <p className="mt-1 text-[11px] text-zinc-500 dark:text-zinc-400">{requesterApprovalRate === null ? "Review carefully because no prior pattern is loaded." : `${requesterApproved} approved, ${requesterRejected} rejected — ${requesterApprovalRate}% approval rate.`}</p>
                         </div>
                         <div className="rounded-xl border border-zinc-200 bg-white/80 p-3 dark:border-zinc-800 dark:bg-zinc-950/50">
-                          <p className="text-[10px] font-black uppercase text-zinc-500 dark:text-zinc-400">Completeness Score</p>
+                          <p className="text-xs font-black uppercase text-zinc-500 dark:text-zinc-400">Completeness Score</p>
                           <p className={`mt-1 text-xs font-bold ${missingCompleteness.length === 0 ? "text-[#007a41] dark:text-[#00A859]" : "text-[#92400E] dark:text-amber-300"}`}>{missingCompleteness.length === 0 ? "Complete" : `Missing: ${missingCompleteness.join(", ")}`}</p>
                           <p className="mt-1 text-[11px] text-zinc-500 dark:text-zinc-400">{missingCompleteness.length === 0 ? "Purpose, attendance, signatures, and attachments are ready for decision." : "You should return this for completion instead of rejecting it."}</p>
                         </div>
@@ -777,13 +814,54 @@ export function ApproverDashboard() {
                         <span className={`inline-flex rounded-full border px-3 py-1 text-xs font-bold ${recommendationClass}`}>{recommendationLabel}</span>
                         <p className="mt-2 text-sm leading-relaxed text-zinc-700 dark:text-zinc-300">{decisionExplanation}</p>
                       </div>
-                      <div className="grid grid-cols-3 gap-2">
-                        <button onClick={() => void handleDecision("approve")} disabled={isActionLoading} className={`py-3 rounded-xl bg-[#00A859] text-white hover:bg-[#009950] hover:text-white dark:hover:bg-[#00bf65] dark:hover:text-white font-bold text-xs flex items-center justify-center gap-1 disabled:opacity-60 transition-all duration-150 active:scale-95 ${actionButtonClass("approve")}`}><CheckCircle className="w-4 h-4" />{isActionLoading ? "Processing..." : "Approve"}</button>
-                        <button type="button" onClick={() => requestRemarksAction("revise")} disabled={isActionLoading} className={`py-3 rounded-xl bg-orange-500/15 text-orange-600 dark:text-orange-400 hover:bg-orange-500/25 border border-orange-500/20 font-bold text-xs disabled:opacity-60 transition-all duration-150 active:scale-95 ${actionButtonClass("return")}`}>Return</button>
-                        <button onClick={() => requestRemarksAction("reject")} disabled={isActionLoading} className={`py-3 rounded-xl bg-red-500/15 text-red-500 hover:bg-red-500/25 hover:text-red-600 dark:bg-red-500/15 dark:text-red-400 dark:hover:bg-red-500/30 dark:hover:text-red-300 border border-red-500/20 font-bold text-xs flex items-center justify-center gap-1 disabled:opacity-60 transition-all duration-150 active:scale-95 ${actionButtonClass("reject")}`}><XCircle className="w-4 h-4" />{isActionLoading ? "Processing..." : "Reject"}</button>
-                      </div>
                     </div>
                   )}
+
+                  <div className="mt-4">
+                    <label htmlFor="remarks" className="block text-xs font-bold text-zinc-700 dark:text-zinc-300 mb-2">
+                      Remarks for the requester <span className="font-normal text-zinc-500 dark:text-zinc-400">(required to return or reject)</span>
+                    </label>
+                    <textarea
+                      id="remarks"
+                      value={remarks}
+                      onChange={(e) => {
+                        setRemarks(e.target.value);
+                        setRemarksError(null);
+                      }}
+                      aria-invalid={Boolean(remarksError)}
+                      aria-describedby={remarksError ? "remarks-error" : undefined}
+                      rows={3}
+                      className="w-full bg-zinc-50 dark:bg-[#18181b] border border-zinc-200 dark:border-zinc-800 rounded-xl px-3.5 py-2.5 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none focus:ring-1 focus:ring-[#0F3B8C] resize-none"
+                      placeholder="Add any notes or comments"
+                    />
+                    {remarksError && (
+                      <p id="remarks-error" role="alert" className="mt-2 text-xs font-bold text-red-600 dark:text-red-400">{remarksError}</p>
+                    )}
+                  </div>
+
+                  <div className="mt-4 grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    {([
+                      { action: "approve", note: "Confirms the booking", onClick: () => setConfirmKind("approve"), className: "bg-[#00A859] text-white hover:bg-[#009950] hover:text-white dark:hover:bg-[#00bf65] dark:hover:text-white", label: "Approve", icon: <CheckCircle className="w-4 h-4" /> },
+                      { action: "return", note: "Requester edits and resubmits", onClick: () => requestRemarksAction("revise"), className: "bg-orange-500/15 text-orange-700 dark:text-orange-400 hover:bg-orange-500/25 border border-orange-500/20", label: "Return for changes", icon: null },
+                      { action: "reject", note: "Closes the request", onClick: () => requestRemarksAction("reject"), className: "bg-red-500/15 text-red-700 hover:bg-red-500/25 hover:text-red-700 dark:bg-red-500/15 dark:text-red-400 dark:hover:bg-red-500/30 dark:hover:text-red-300 border border-red-500/20", label: "Reject", icon: <XCircle className="w-4 h-4" /> },
+                    ] as const).map((item) => (
+                      <div key={item.action} className="relative flex flex-col gap-1.5">
+                        {recommendedAction === item.action && (
+                          <span className="absolute -top-2 right-2 z-10 rounded-full bg-[#0F3B8C] px-2 py-0.5 text-xs font-bold text-white">Recommended</span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={item.onClick}
+                          disabled={isActionLoading || dssLoading}
+                          className={`py-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1 disabled:opacity-60 transition-all duration-150 active:scale-95 ${item.className} ${recommendedAction === item.action ? "ring-2 ring-[#0F3B8C]/25" : ""}`}
+                        >
+                          {item.icon}{isActionLoading ? "Processing..." : item.label}
+                        </button>
+                        <p className="text-xs text-center text-zinc-500 dark:text-zinc-400">{item.note}</p>
+                      </div>
+                    ))}
+                  </div>
+                  {dssLoading && <p className="mt-2 text-xs text-zinc-500 dark:text-zinc-400">Waiting for the smart assistant…</p>}
                 </div>
               )}
 
@@ -802,7 +880,7 @@ export function ApproverDashboard() {
                         >
                           <div className="flex items-center gap-3 flex-1">
                             <div className="p-2 bg-[#0F3B8C]/20 rounded-lg">
-                              <FileText className="w-4 h-4 text-blue-300" />
+                              <FileText className="w-4 h-4 text-blue-700 dark:text-blue-300" />
                             </div>
                             <div className="flex-1 min-w-0">
                               <p className="text-sm font-medium text-zinc-900 dark:text-zinc-200 truncate">
@@ -873,15 +951,15 @@ export function ApproverDashboard() {
                             <div className="text-right">
                               {signature.status === "signed" ? (
                                 <div>
-                                    <p className="text-xs font-medium text-emerald-300">
+                                    <p className="text-xs font-medium text-emerald-700 dark:text-emerald-300">
                                     Signed
                                   </p>
-                                    <p className="text-xs text-emerald-400">
+                                    <p className="text-xs text-emerald-700 dark:text-emerald-400">
                                     {signature.signedDate}
                                   </p>
                                 </div>
                               ) : (
-                                <p className="text-xs font-medium text-amber-300">
+                                <p className="text-xs font-medium text-amber-800 dark:text-amber-300">
                                   Awaiting Signature
                                 </p>
                               )}
@@ -907,67 +985,39 @@ export function ApproverDashboard() {
                   </details>
                 )}
 
-                {/* Remarks Field - Only for Queue */}
-                {activeTab === "queue" && (
-                  <div className="pt-5 border-t border-zinc-200 dark:border-zinc-800">
-                    <label
-                      htmlFor="remarks"
-                      className="block text-[10px] font-black uppercase text-zinc-400 dark:text-zinc-500 mb-2"
-                    >
-                      Remarks <span className="font-bold normal-case">(optional for Approve; required for Reject / Return for revision)</span>
-                    </label>
-                    <textarea
-                      id="remarks"
-                      value={remarks}
-                      onChange={(e) => {
-                        setRemarks(e.target.value);
-                        setRemarksError(null);
-                      }}
-                      aria-invalid={Boolean(remarksError)}
-                      aria-describedby={remarksError ? "remarks-error" : undefined}
-                      rows={3}
-                      className="w-full bg-zinc-50 dark:bg-[#18181b] border border-zinc-200 dark:border-zinc-800 rounded-xl px-3.5 py-2.5 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none focus:ring-1 focus:ring-[#0F3B8C] resize-none"
-                      placeholder="Add any notes or comments"
-                    />
-                    {remarksError && (
-                      <p id="remarks-error" role="alert" className="mt-2 text-xs font-bold text-red-600 dark:text-red-400">{remarksError}</p>
-                    )}
-                  </div>
-                )}
+
 
             </div>
           ) : (
-            <div className="rounded-3xl border border-zinc-900 bg-white dark:bg-zinc-950/60 p-16 text-center">
-              <div className="inline-flex items-center justify-center w-20 h-20 bg-zinc-900 rounded-full mb-6">
-                <FileText className="w-10 h-10 text-zinc-400 dark:text-zinc-500" />
-              </div>
-              <p className="text-zinc-900 dark:text-zinc-100 font-black text-lg">Select a request</p>
-              <p className="text-zinc-400 dark:text-zinc-500 mt-2 text-xs">Click on a request to view details</p>
-            </div>
+            <EmptyState icon={FileText} title="Select a request" description="Start with the one that has waited longest." />
           )}
         </div>
       </div>
       <AlertDialog open={confirmKind !== null} onOpenChange={(open) => { if (!open) setConfirmKind(null); }}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>{confirmKind === "revise" ? "Return this request for revision?" : "Reject this request?"}</AlertDialogTitle>
+            <AlertDialogTitle>{confirmKind === "approve" ? "Approve this request?" : confirmKind === "revise" ? "Return this request for changes?" : "Reject this request?"}</AlertDialogTitle>
             <AlertDialogDescription asChild>
               <div>
                 <p>
-                  {confirmKind === "revise"
-                    ? "The requester will be asked to update and resubmit it."
-                    : "The requester will be notified that the request was rejected."}
+                  {confirmKind === "approve"
+                    ? "The requester will be notified that their booking is confirmed. You can't change this decision from this screen."
+                    : confirmKind === "revise"
+                      ? "The requester will be asked to update and resubmit it."
+                      : "The requester will be notified that the request was rejected. You can't change this decision from this screen."}
                 </p>
-                <p className="mt-2 whitespace-pre-wrap rounded-md bg-zinc-100 p-2 text-zinc-800 dark:bg-zinc-800 dark:text-zinc-200">
-                  Remarks: {remarks.trim()}
-                </p>
+                {remarks.trim() && (
+                  <p className="mt-2 whitespace-pre-wrap rounded-md bg-zinc-100 p-2 text-zinc-800 dark:bg-zinc-800 dark:text-zinc-200">
+                    Remarks: {remarks.trim()}
+                  </p>
+                )}
               </div>
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={() => { if (confirmKind) void handleDecision(confirmKind); }}>
-              {confirmKind === "revise" ? "Return for revision" : "Reject"}
+            <AlertDialogAction className={confirmKind === "approve" ? "bg-[#007a41] text-white hover:bg-[#006635]" : confirmKind === "revise" ? "bg-orange-600 text-white hover:bg-orange-700" : "bg-red-600 text-white hover:bg-red-700"} onClick={() => { if (confirmKind) void handleDecision(confirmKind); }}>
+              {confirmKind === "approve" ? "Approve" : confirmKind === "revise" ? "Return for changes" : "Reject"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

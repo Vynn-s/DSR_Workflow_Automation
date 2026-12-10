@@ -12,7 +12,7 @@ interface BookedSlot {
   purpose: string;
   status: "Approved" | "Pending";
   requester: string;
-  requesterEmail: string;
+  requesterEmail?: string;
   approver?: string;
   approvedDate?: string;
   requestId: string;
@@ -63,7 +63,7 @@ interface ApiResponse {
     endDateTime: string;
     status: "APPROVED" | "PENDING";
     attendees: number;
-    requester: { name: string; email: string };
+    requester: { name: string; email?: string };
     venue: { name: string };
     approvalActions: any[];
   }>;
@@ -78,7 +78,7 @@ function convertToBookedSlot(request: ApiResponse['requests'][0]): BookedSlot {
     purpose: request.purpose,
     status: request.status === "APPROVED" ? "Approved" : "Pending",
     requester: request.requester.name,
-    requesterEmail: request.requester.email,
+    requesterEmail: request.requester.email ?? undefined,
     approver: approvalInfo.approver,
     approvedDate: approvalInfo.approvedDate,
     attendees: request.attendees,

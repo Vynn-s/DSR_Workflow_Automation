@@ -114,6 +114,8 @@ function formatAction(action: string): string {
   switch (action) {
     case "REQUEST_CREATED":
       return "Submitted Request";
+    case "REQUEST_RESUBMITTED":
+      return "Resubmitted Request";
     case "REQUEST_APPROVED":
       return "Approved Request";
     case "REQUEST_REJECTED":
@@ -431,6 +433,7 @@ export function AuditLogPage() {
             >
               <option value="All">All Actions</option>
               <option value="REQUEST_CREATED">Submitted Request</option>
+              <option value="REQUEST_RESUBMITTED">Resubmitted Request</option>
               <option value="REQUEST_APPROVED">Approved Request</option>
               <option value="REQUEST_REJECTED">Rejected Request</option>
               <option value="REQUEST_REVISION_REQUESTED">Requested Revision</option>

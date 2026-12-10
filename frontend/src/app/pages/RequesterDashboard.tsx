@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useLocation } from "react-router";
+import { Link, useLocation, useSearchParams } from "react-router";
 import { toast } from "sonner";
 import { Plus, Clock, CheckCircle2, XCircle, FileEdit, Bell, Search, CalendarDays, CalendarX, Sparkles, FileText, Ban, RotateCcw } from "lucide-react";
 import api from "../../lib/api";
@@ -235,6 +235,8 @@ async function fetchLiveRequests() {
 
 export function RequesterDashboard() {
   const location = useLocation();
+  const [searchParams] = useSearchParams();
+  const linkedRequestId = searchParams.get("requestId");
   const [selectedRequest, setSelectedRequest] = useState<Request | null>(null);
   const [showNotifications, setShowNotifications] = useState(false);
   const [notifications, setNotifications] = useState<ApiNotification[]>([]);
@@ -346,6 +348,13 @@ export function RequesterDashboard() {
       document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
   }, [loadRequests]);
+
+  // Deep link from Notification Center: select the request once loaded (raw id).
+  useEffect(() => {
+    if (!linkedRequestId) return;
+    const match = requests.find((request) => request.id === linkedRequestId);
+    if (match) setSelectedRequest((current) => current ?? match);
+  }, [linkedRequestId, requests]);
 
   useEffect(() => {
     const state = location.state as { filter?: string } | null;

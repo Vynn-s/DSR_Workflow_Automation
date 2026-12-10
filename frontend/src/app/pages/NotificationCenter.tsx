@@ -1,11 +1,13 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { Link } from "react-router";
 import { toast } from "sonner";
-import { Bell, CheckCircle2, XCircle, Clock, Trash2, Check, FileEdit } from "lucide-react";
+import { Bell, CheckCircle2, XCircle, Clock, Trash2, Check, FileEdit, ArrowRight } from "lucide-react";
 import api from "../../lib/api";
 import { formatRequestId } from "../../lib/requestId";
 import { useAuth } from "../../context/AuthContext";
 import { roleDashboards } from "../../components/ProtectedRoute";
-import { EmptyState, PageHeader, SkeletonRows } from "../components/ui/page";
+import { EmptyState, ErrorState, PageHeader, SkeletonRows } from "../components/ui/page";
+import { Button } from "../components/ui/button";
 
 interface Notification {
   id: string;
@@ -32,6 +34,7 @@ function formatTime(value: string) {
 
 export function NotificationCenter() {
   const { user } = useAuth();
+  const requestPath = (id: string) => `${user?.role === "REQUESTER" ? "/requester" : "/approver"}?requestId=${encodeURIComponent(id)}`;
   const dashboardPath = (user && roleDashboards[user.role]) || "/login";
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -39,38 +42,26 @@ export function NotificationCenter() {
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  useEffect(() => {
-    let isMounted = true;
-
-    async function loadNotifications() {
-      try {
-        setIsLoading(true);
-        setLoadError(null);
-        const response = await api.get<{ notifications: Notification[]; unreadCount: number }>("/notifications", {
-          params: { limit: 100 },
-        });
-
-        if (isMounted) {
-          setNotifications(response.notifications ?? []);
-          setUnreadCount(response.unreadCount ?? 0);
-        }
-      } catch {
-        if (isMounted) {
-          setLoadError("Unable to load notifications right now.");
-        }
-      } finally {
-        if (isMounted) {
-          setIsLoading(false);
-        }
-      }
+  const loadNotifications = useCallback(async () => {
+    try {
+      setIsLoading(true);
+      setLoadError(null);
+      const response = await api.get<{ notifications: Notification[]; unreadCount: number }>("/notifications", {
+        params: { limit: 100 },
+      });
+      setNotifications(response.notifications ?? []);
+      setUnreadCount(response.unreadCount ?? 0);
+    } catch {
+      setLoadError("Unable to load notifications right now.");
+    } finally {
+      setIsLoading(false);
     }
-
-    void loadNotifications();
-
-    return () => {
-      isMounted = false;
-    };
   }, []);
+
+  useEffect(() => {
+    document.title = "Notifications — CathedralFlow";
+    void loadNotifications();
+  }, [loadNotifications]);
 
   const filteredNotifications = filter === "unread"
     ? notifications.filter((notification) => !notification.read)
@@ -120,7 +111,9 @@ export function NotificationCenter() {
       setNotifications(previousNotifications);
       setUnreadCount(previousUnreadCount);
       toast.error("Could not delete the notification.");
+      return;
     }
+    toast.success("Notification deleted");
   };
 
   const getNotificationIcon = (type: string) => {
@@ -159,60 +152,44 @@ export function NotificationCenter() {
       <div className="mb-8">
         <PageHeader
           title="Notification Center"
-          description="Stay updated on your DSR requests and approvals"
+          description="Updates about your requests and decisions. Open one to see the request."
           breadcrumbs={[{ label: "Dashboard", to: dashboardPath }, { label: "Notifications" }]}
           actions={unreadCount > 0 ? (
-            <button
-              onClick={markAllAsRead}
-              className="flex items-center gap-2 border border-zinc-300 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300 bg-transparent rounded-xl px-4 py-2.5 text-sm hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-zinc-100 transition-colors duration-150"
-            >
-              <Check className="w-4 h-4" />
+            <Button variant="outline" size="sm" onClick={markAllAsRead}>
+              <Check />
               Mark all as read
-            </button>
+            </Button>
           ) : undefined}
         />
       </div>
 
-      <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex gap-4">
-          <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950/60 px-4 py-2">
-            <p className="text-xs text-zinc-500 dark:text-zinc-400">Total</p>
-            <p className="text-2xl font-semibold text-zinc-900 dark:text-zinc-100">{notifications.length}</p>
-          </div>
-          <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950/60 px-4 py-2">
-            <p className="text-xs text-zinc-500 dark:text-zinc-400">Unread</p>
-            <p className="text-2xl font-semibold text-blue-700 dark:text-blue-300">{unreadCount}</p>
-          </div>
-        </div>
-
-        <div className="flex gap-2">
-          <button onClick={() => setFilter("all")} className={`px-4 py-2 text-sm font-medium rounded-lg transition-colors duration-150 ${filter === "all" ? "bg-[#0F3B8C] text-white" : "border border-zinc-300 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"}`}>All</button>
-          <button onClick={() => setFilter("unread")} className={`px-4 py-2 text-sm font-medium rounded-lg transition-colors duration-150 ${filter === "unread" ? "bg-[#0F3B8C] text-white" : "border border-zinc-300 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"}`}>Unread ({unreadCount})</button>
-        </div>
+      <div className="mb-6 flex gap-2" role="group" aria-label="Filter notifications">
+        <Button size="sm" variant={filter === "all" ? "default" : "outline"} aria-pressed={filter === "all"} onClick={() => setFilter("all")}>All ({notifications.length})</Button>
+        <Button size="sm" variant={filter === "unread" ? "default" : "outline"} aria-pressed={filter === "unread"} onClick={() => setFilter("unread")}>Unread ({unreadCount})</Button>
       </div>
 
       <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950/60 overflow-hidden">
         {isLoading ? (
           <div className="p-4"><SkeletonRows rows={4} /></div>
         ) : loadError ? (
-          <div className="p-12 text-center text-sm font-semibold text-red-600 dark:text-red-400" role="alert">{loadError}</div>
+          <div className="p-4"><ErrorState message={loadError} onRetry={() => void loadNotifications()} /></div>
         ) : filteredNotifications.length > 0 ? (
           <div className="divide-y divide-zinc-200 dark:divide-zinc-800">
             {filteredNotifications.map((notification) => (
-              <div key={notification.id} className={`p-6 transition-colors duration-150 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-zinc-100 ${getNotificationBg(notification.type, notification.read)}`}>
+              <div key={notification.id} className={`p-6 transition-colors duration-150 hover:bg-zinc-50 dark:hover:bg-zinc-900 ${getNotificationBg(notification.type, notification.read)}`}>
                 <div className="flex gap-4">
                   <div className="flex-shrink-0">{getNotificationIcon(notification.type)}</div>
                   <div className="flex-1 min-w-0">
                     <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between mb-2">
                       <div className="flex-1">
                         <div className="flex items-center gap-2 mb-1">
-                          <h3 className="font-semibold text-zinc-900 dark:text-zinc-100">{notification.title}</h3>
-                          {!notification.read && <span className="w-2 h-2 bg-blue-600 dark:bg-blue-300 rounded-full" />}
+                          <h3 className={`${notification.read ? "font-medium" : "font-bold"} text-zinc-900 dark:text-zinc-100`}>{notification.title}</h3>
+                          {!notification.read && <span className="rounded-full bg-blue-700 px-2 py-0.5 text-xs font-semibold text-white dark:bg-blue-300 dark:text-zinc-900">New</span>}
                         </div>
                         <p className="text-sm text-zinc-600 dark:text-zinc-300">{notification.message}</p>
-                        {notification.requestId && <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">Request: <span className="font-medium">{formatRequestId(notification.requestId)}</span></p>}
+                        {notification.requestId && <p className="mt-1 text-xs text-zinc-600 dark:text-zinc-400">Request: <span className="font-medium">{formatRequestId(notification.requestId)}</span></p>}
                       </div>
-                      <div className="text-sm text-zinc-500 dark:text-zinc-400 flex-shrink-0 sm:text-right">
+                      <div className="text-sm text-zinc-600 dark:text-zinc-400 flex-shrink-0 sm:text-right">
                         <p>{formatDate(notification.createdAt)}</p>
                         <p>{formatTime(notification.createdAt)}</p>
                       </div>
@@ -220,17 +197,25 @@ export function NotificationCenter() {
 
                     {notification.details && <p className="text-sm text-zinc-600 dark:text-zinc-300 mb-4 bg-zinc-50 dark:bg-[#18181b] p-3 rounded-xl border border-zinc-200 dark:border-zinc-800">{notification.details}</p>}
 
-                    <div className="flex gap-2">
-                      {!notification.read && (
-                        <button onClick={() => markAsRead(notification.id)} className="flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-blue-700 dark:text-blue-300 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-zinc-100 rounded-md transition-colors duration-150">
-                          <Check className="w-3.5 h-3.5" />
-                          Mark as read
-                        </button>
+                    <div className="flex flex-wrap gap-2">
+                      {notification.requestId && (
+                        <Button asChild size="sm">
+                          <Link to={requestPath(notification.requestId)} onClick={() => void markAsRead(notification.id)}>
+                            View request
+                            <ArrowRight />
+                          </Link>
+                        </Button>
                       )}
-                      <button onClick={() => deleteNotification(notification.id)} className="flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-red-600 dark:text-red-400 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-zinc-100 rounded-md transition-colors duration-150">
-                        <Trash2 className="w-3.5 h-3.5" />
+                      {!notification.read && (
+                        <Button variant="ghost" size="sm" onClick={() => markAsRead(notification.id)} aria-label={`Mark notification "${notification.title}" as read`} className="text-blue-700 dark:text-blue-300">
+                          <Check />
+                          Mark as read
+                        </Button>
+                      )}
+                      <Button variant="ghost" size="sm" onClick={() => deleteNotification(notification.id)} aria-label={`Delete notification "${notification.title}"`} className="text-red-700 dark:text-red-400">
+                        <Trash2 />
                         Delete
-                      </button>
+                      </Button>
                     </div>
                   </div>
                 </div>
@@ -240,8 +225,8 @@ export function NotificationCenter() {
         ) : (
           <EmptyState
             icon={Bell}
-            title={`No ${filter === "unread" ? "unread " : ""}notifications`}
-            description={filter === "unread" ? "You're all caught up!" : "You don't have any notifications yet"}
+            title="You're all caught up"
+            description="New updates about requests will show up here."
           />
         )}
       </div>

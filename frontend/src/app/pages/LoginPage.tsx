@@ -133,12 +133,12 @@ export function LoginPage() {
         <div className="md:col-span-7 p-8 sm:p-12 flex flex-col justify-center bg-white dark:bg-zinc-950/60">
           <div className="max-w-sm w-full mx-auto space-y-6 text-left">
             <div>
-              <h1 className="text-base font-bold tracking-tight text-zinc-900 dark:text-zinc-100">Welcome to San Pedro Cathedral Portal</h1>
+              <h1 className="text-2xl font-bold tracking-tight text-zinc-900 dark:text-zinc-100">Welcome to San Pedro Cathedral Portal</h1>
               <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">Please sign in with your parish credentials to continue.</p>
             </div>
 
             {error ? (
-              <p className="p-3.5 bg-red-50 border border-red-200 rounded-xl text-red-700 text-xs font-semibold dark:bg-red-950/40 dark:border-red-500/20 dark:text-red-400" role="alert">
+              <p className="p-3.5 bg-red-50 border border-red-200 rounded-xl text-red-700 text-xs font-semibold dark:bg-red-950/40 dark:border-red-500/20 dark:text-red-400" role="alert" id="login-error">
                 {error}
               </p>
             ) : null}
@@ -151,11 +151,11 @@ export function LoginPage() {
               </div>
               <div>
                 <label htmlFor="new-password" className="block text-xs text-zinc-500 dark:text-zinc-400 uppercase tracking-wider mb-1">New password</label>
-                <input id="new-password" type="password" autoComplete="new-password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} minLength={8} maxLength={256} required className="w-full bg-zinc-50 dark:bg-[#18181b] border border-zinc-200 dark:border-zinc-800 rounded-xl px-4 py-2.5 text-sm text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-1 focus:ring-[#0F3B8C]" />
+                <input id="new-password" type="password" autoComplete="new-password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} minLength={8} maxLength={256} required aria-invalid={error ? true : undefined} aria-describedby={error ? "login-error" : undefined} className="w-full bg-zinc-50 dark:bg-[#18181b] border border-zinc-200 dark:border-zinc-800 rounded-xl px-4 py-2.5 text-sm text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-1 focus:ring-[#0F3B8C]" />
               </div>
               <div>
                 <label htmlFor="confirm-password" className="block text-xs text-zinc-500 dark:text-zinc-400 uppercase tracking-wider mb-1">Confirm new password</label>
-                <input id="confirm-password" type="password" autoComplete="new-password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} minLength={8} maxLength={256} required className="w-full bg-zinc-50 dark:bg-[#18181b] border border-zinc-200 dark:border-zinc-800 rounded-xl px-4 py-2.5 text-sm text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-1 focus:ring-[#0F3B8C]" />
+                <input id="confirm-password" type="password" autoComplete="new-password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} minLength={8} maxLength={256} required aria-invalid={error ? true : undefined} aria-describedby={error ? "login-error" : undefined} className="w-full bg-zinc-50 dark:bg-[#18181b] border border-zinc-200 dark:border-zinc-800 rounded-xl px-4 py-2.5 text-sm text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-1 focus:ring-[#0F3B8C]" />
               </div>
               <button type="submit" disabled={isLoading} className="w-full bg-[#0F3B8C] text-white hover:bg-[#0d3380] rounded-xl px-4 py-2.5 text-sm font-semibold transition-colors duration-150 disabled:opacity-70 disabled:cursor-not-allowed">
                 {isLoading ? "Saving..." : "Set password and continue"}
@@ -175,7 +175,9 @@ export function LoginPage() {
                     onChange={(e) => setEmail(e.target.value)}
                     maxLength={254}
                     className="w-full bg-zinc-50 dark:bg-[#18181b] border border-zinc-200 dark:border-zinc-800 rounded-xl px-4 py-2.5 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none focus:ring-1 focus:ring-[#0F3B8C]"
-                    placeholder="you@email.com"
+                    placeholder="Email or username"
+                    aria-invalid={error ? true : undefined}
+                    aria-describedby={error ? "login-error" : undefined}
                     required
                   />
                 </div>
@@ -194,6 +196,8 @@ export function LoginPage() {
                     maxLength={256}
                     className="w-full bg-zinc-50 dark:bg-[#18181b] border border-zinc-200 dark:border-zinc-800 rounded-xl pl-4 pr-10 py-2.5 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none focus:ring-1 focus:ring-[#0F3B8C]"
                     placeholder="••••••••••••"
+                    aria-invalid={error ? true : undefined}
+                    aria-describedby={error ? "login-error" : undefined}
                     required
                   />
                   <button

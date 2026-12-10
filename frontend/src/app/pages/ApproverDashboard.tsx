@@ -1016,7 +1016,7 @@ export function ApproverDashboard() {
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction className={confirmKind === "approve" ? "bg-[#007a41] text-white hover:bg-[#006635]" : confirmKind === "revise" ? "bg-orange-600 text-white hover:bg-orange-700" : "bg-red-600 text-white hover:bg-red-700"} onClick={() => { if (confirmKind) void handleDecision(confirmKind); }}>
+            <AlertDialogAction className={confirmKind === "approve" ? "bg-[#007a41] text-white hover:bg-[#006635] dark:bg-[#007a41] dark:hover:bg-[#006635]" : confirmKind === "revise" ? "bg-orange-600 text-white hover:bg-orange-700 dark:bg-orange-600 dark:hover:bg-orange-700" : "bg-red-600 text-white hover:bg-red-700 dark:bg-red-600 dark:hover:bg-red-700"} onClick={() => { if (confirmKind) void handleDecision(confirmKind); }}>
               {confirmKind === "approve" ? "Approve" : confirmKind === "revise" ? "Return for changes" : "Reject"}
             </AlertDialogAction>
           </AlertDialogFooter>

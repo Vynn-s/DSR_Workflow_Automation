@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
+import { useLocation } from "react-router";
 import { MapPin, Clock, CheckCircle2, Calendar, List, ChevronLeft, ChevronRight, X, User, UserCheck, RefreshCw } from "lucide-react";
 import api from "../../lib/api";
 import { useAuth } from "../../context/AuthContext";
 import { statusBadgeClass } from "../../lib/status";
 import { fetchVenues } from "../../lib/venues";
 import { formatRequestId } from "../../lib/requestId";
-import { EmptyState, PageHeader, SkeletonRows } from "../components/ui/page";
+import { EmptyState, ErrorState, PageHeader, SkeletonRows } from "../components/ui/page";
 
 interface BookedSlot {
   date: string;
@@ -94,8 +95,33 @@ function dashboardPath(role?: string) {
   return "/requester";
 }
 
+function Legend() {
+  const badge = "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-bold";
+  return (
+    <div className="mt-8 border-t border-zinc-200 pt-6 dark:border-zinc-800">
+      <p className="mb-3 text-xs font-bold uppercase tracking-wider text-zinc-600 dark:text-zinc-400">Legend</p>
+      <ul className="flex flex-wrap gap-x-6 gap-y-3 text-xs text-zinc-600 dark:text-zinc-400">
+        <li className="flex items-center gap-2">
+          <span className={`${badge} ${statusBadgeClass("Approved")}`}><span className="h-2 w-2 rounded-full bg-success" aria-hidden="true" />Approved</span>
+          Booked and confirmed
+        </li>
+        <li className="flex items-center gap-2">
+          <span className={`${badge} ${statusBadgeClass("Pending")}`}><span className="h-2 w-2 rounded-full bg-gold" aria-hidden="true" />Pending</span>
+          Awaiting approval
+        </li>
+        <li className="flex items-center gap-2">
+          <span className="h-5 w-5 rounded-md border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-950/60" aria-hidden="true" />
+          Available (no bookings)
+        </li>
+      </ul>
+    </div>
+  );
+}
+
 export function VenueAvailability() {
   const { user } = useAuth();
+  const { pathname } = useLocation();
+  const headerDescription = `See which venues are booked and when. Bookings run 6:00 AM – 10:00 PM (Manila time).${pathname.startsWith("/requester") ? " To book, go to New Request." : ""}`;
   const [selectedVenue, setSelectedVenue] = useState<string>(ALL_VENUES_VALUE);
   const [venues, setVenues] = useState<string[]>([]);
   const [bookingsByVenue, setBookingsByVenue] = useState<Record<string, BookedSlot[]>>({});
@@ -216,17 +242,8 @@ export function VenueAvailability() {
   if (error) {
     return (
       <div className="space-y-6">
-        <PageHeader title="Venue Availability" description="View current bookings and available time slots (read-only)." breadcrumbs={[{ label: "Dashboard", to: dashboardPath(user?.role) }, { label: "Venue Availability" }]} />
-        <div role="alert" className="flex flex-col items-center gap-3 rounded-3xl border border-red-200 bg-red-50 p-8 text-center dark:border-red-500/20 dark:bg-red-500/10">
-          <p className="font-medium text-red-700 dark:text-red-300">{error}</p>
-          <button
-            type="button"
-            onClick={() => void loadAvailability("initial")}
-            className="rounded-xl bg-[#0F3B8C] px-4 py-2 text-xs font-black !text-white hover:bg-[#0d3380] dark:hover:bg-[#1a4fab]"
-          >
-            Try again
-          </button>
-        </div>
+        <PageHeader title="Venue Availability" description={headerDescription} breadcrumbs={[{ label: "Dashboard", to: dashboardPath(user?.role) }, { label: "Venue Availability" }]} />
+        <ErrorState message={error} onRetry={() => void loadAvailability("initial")} />
       </div>
     );
   }
@@ -303,7 +320,7 @@ export function VenueAvailability() {
   return (
     <div>
       <div className="mb-10">
-        <PageHeader title="Venue Availability" description="View current bookings and available time slots (read-only)." breadcrumbs={[{ label: "Dashboard", to: dashboardPath(user?.role) }, { label: "Venue Availability" }]} />
+        <PageHeader title="Venue Availability" description={headerDescription} breadcrumbs={[{ label: "Dashboard", to: dashboardPath(user?.role) }, { label: "Venue Availability" }]} />
       </div>
 
       {/* Controls: Venue Selector and View Toggle */}
@@ -312,17 +329,17 @@ export function VenueAvailability() {
         <div className="flex-1">
           <label
             htmlFor="venue-select"
-            className="block text-[10px] font-black uppercase text-zinc-400 dark:text-zinc-500 mb-2"
+            className="block text-xs font-black uppercase text-zinc-600 dark:text-zinc-400 mb-2"
           >
             Select Venue
           </label>
           <div className="flex items-center gap-3">
-            <MapPin className="w-5 h-5 shrink-0 text-zinc-400 dark:text-zinc-500" />
+            <MapPin className="w-5 h-5 shrink-0 text-zinc-600 dark:text-zinc-400" />
             <select
               id="venue-select"
               value={selectedVenue || ""}
               onChange={(e) => setSelectedVenue(e.target.value)}
-              className="min-w-0 flex-1 sm:flex-none bg-zinc-50 dark:bg-[#18181b] border border-zinc-200 dark:border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs text-zinc-900 dark:text-zinc-100 outline-none focus:ring-1 focus:ring-[#0F3B8C]"
+              className="min-w-0 flex-1 sm:flex-none bg-zinc-50 dark:bg-[#18181b] border border-zinc-200 dark:border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs text-zinc-900 dark:text-zinc-100 focus-visible:ring-2 focus-visible:ring-brand"
             >
               <option value={ALL_VENUES_VALUE}>All Venues</option>
               {venues.map((venue) => (
@@ -397,7 +414,7 @@ export function VenueAvailability() {
                   >
                     {/* Header with Request ID and Status */}
                     <div className="flex items-center justify-between mb-5 pb-4 border-b border-zinc-200 dark:border-zinc-800">
-                      <span className="text-sm font-bold text-zinc-400 dark:text-zinc-500">
+                      <span className="text-sm font-bold text-zinc-600 dark:text-zinc-400">
                         {formatRequestId(slot.requestId)}
                       </span>
                       <span
@@ -411,15 +428,15 @@ export function VenueAvailability() {
 
                     <div className="grid grid-cols-1 gap-4 sm:grid-cols-3 sm:gap-6 mb-5">
                       <div>
-                        <p className="text-[10px] font-black text-zinc-400 dark:text-zinc-500 uppercase tracking-wider mb-2">Date</p>
+                        <p className="text-xs font-black text-zinc-600 dark:text-zinc-400 uppercase tracking-wider mb-2">Date</p>
                         <p className="text-sm font-bold text-zinc-900 dark:text-zinc-100">
                           {slot.date}
                         </p>
                       </div>
                       <div>
-                        <p className="text-[10px] font-black text-zinc-400 dark:text-zinc-500 uppercase tracking-wider mb-2">Time</p>
+                        <p className="text-xs font-black text-zinc-600 dark:text-zinc-400 uppercase tracking-wider mb-2">Time</p>
                         <div className="flex items-center gap-2">
-                          <Clock className="w-4 h-4 text-zinc-400 dark:text-zinc-500" />
+                          <Clock className="w-4 h-4 text-zinc-600 dark:text-zinc-400" />
                           <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
                             {slot.time}
                           </p>
@@ -427,7 +444,7 @@ export function VenueAvailability() {
                       </div>
                       {slot.attendees && (
                         <div>
-                          <p className="text-[10px] font-black text-zinc-400 dark:text-zinc-500 uppercase tracking-wider mb-2">Attendees</p>
+                          <p className="text-xs font-black text-zinc-600 dark:text-zinc-400 uppercase tracking-wider mb-2">Attendees</p>
                           <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
                             {slot.attendees} people
                           </p>
@@ -436,13 +453,13 @@ export function VenueAvailability() {
                     </div>
 
                     <div className="mb-5 pb-5 border-b border-zinc-200 dark:border-zinc-800">
-                        <p className="text-[10px] font-black text-zinc-400 dark:text-zinc-500 uppercase tracking-wider mb-2">Purpose</p>
+                        <p className="text-xs font-black text-zinc-600 dark:text-zinc-400 uppercase tracking-wider mb-2">Purpose</p>
                       <p className="text-sm text-zinc-900 dark:text-zinc-100 font-medium">{slot.purpose}</p>
                     </div>
 
                     {selectedVenue === ALL_VENUES_VALUE && (
                       <div className="mb-5 pb-5 border-b border-zinc-200 dark:border-zinc-800">
-                        <p className="text-[10px] font-black text-zinc-400 dark:text-zinc-500 uppercase tracking-wider mb-2">Venue</p>
+                        <p className="text-xs font-black text-zinc-600 dark:text-zinc-400 uppercase tracking-wider mb-2">Venue</p>
                         <p className="text-sm text-zinc-900 dark:text-zinc-100 font-medium">{slot.venueName}</p>
                       </div>
                     )}
@@ -450,7 +467,7 @@ export function VenueAvailability() {
                     {/* Requester and Approver */}
                     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                       <div>
-                        <p className="text-[10px] font-black text-zinc-400 dark:text-zinc-500 uppercase tracking-wider mb-2">Requested By</p>
+                        <p className="text-xs font-black text-zinc-600 dark:text-zinc-400 uppercase tracking-wider mb-2">Requested By</p>
                         <div className="flex items-start gap-2 bg-white dark:bg-zinc-950/60 p-3 rounded-lg border border-zinc-200 dark:border-zinc-800">
                           <User className="w-4 h-4 text-blue-600 mt-0.5" />
                           <div>
@@ -466,7 +483,7 @@ export function VenueAvailability() {
 
                       {slot.status === "Approved" && slot.approver && (
                         <div>
-                          <p className="text-[10px] font-black text-zinc-400 dark:text-zinc-500 uppercase tracking-wider mb-2">Approved By</p>
+                          <p className="text-xs font-black text-zinc-600 dark:text-zinc-400 uppercase tracking-wider mb-2">Approved By</p>
                           <div className="flex items-start gap-2 bg-white dark:bg-zinc-950/60 p-3 rounded-lg border border-[#00A859]/20">
                             <UserCheck className="w-4 h-4 text-emerald-600 mt-0.5" />
                             <div>
@@ -485,9 +502,9 @@ export function VenueAvailability() {
 
                       {slot.status === "Pending" && (
                         <div>
-                          <p className="text-[10px] font-black text-zinc-400 dark:text-zinc-500 uppercase tracking-wider mb-2">Status</p>
+                          <p className="text-xs font-black text-zinc-600 dark:text-zinc-400 uppercase tracking-wider mb-2">Status</p>
                           <div className="bg-[#C99700]/10 border border-[#C99700]/20 rounded-lg p-3">
-                            <p className="text-xs text-[#C99700] dark:text-amber-300 font-medium">
+                            <p className="text-xs text-amber-800 dark:text-amber-300 font-medium">
                               Awaiting approval
                             </p>
                           </div>
@@ -498,32 +515,11 @@ export function VenueAvailability() {
                 ))}
               </div>
 
-              {/* Legend */}
-              <div className="mt-8 pt-6 border-t border-zinc-200 dark:border-zinc-800">
-                <p className="text-xs font-bold text-zinc-500 dark:text-zinc-400 uppercase tracking-wider mb-4">Legend:</p>
-                <div className="flex gap-8 text-sm">
-                  <div className="flex items-center gap-2">
-                    <span className="w-4 h-4 bg-emerald-100 border-2 border-emerald-400 rounded-full"></span>
-                    <span className="text-zinc-500 dark:text-zinc-400 font-medium">Booked (Approved)</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className="w-4 h-4 bg-amber-100 border-2 border-amber-400 rounded-full"></span>
-                    <span className="text-zinc-500 dark:text-zinc-400 font-medium">Pending Approval</span>
-                  </div>
-                </div>
-              </div>
+              <Legend />
             </div>
           ) : (
-              <div className="p-16 text-center">
-              <div className="inline-flex items-center justify-center w-20 h-20 bg-zinc-100 dark:bg-zinc-900 rounded-full mb-6">
-                <Calendar className="w-10 h-10 text-zinc-500 dark:text-zinc-400" />
-              </div>
-              <p className="text-zinc-900 dark:text-zinc-100 font-semibold text-lg">
-                No bookings found for {selectedVenue}
-              </p>
-              <p className="text-zinc-500 dark:text-zinc-400 mt-2">
-                All time slots are currently available
-              </p>
+            <div className="p-4 sm:p-8">
+              <EmptyState icon={Calendar} title="No bookings for this venue yet" description="This venue is free on all dates shown." />
             </div>
           )}
         </div>
@@ -533,7 +529,7 @@ export function VenueAvailability() {
       {viewMode === "calendar" && (
           <div className="rounded-3xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950/60 overflow-hidden shadow-sm">
           {/* Calendar Header */}
-          <div className="px-8 py-6 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between">
+          <div className="px-4 py-4 sm:px-8 sm:py-6 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between gap-3">
             <div>
               <h2 className="font-black text-zinc-900 dark:text-zinc-100 text-xl">
                 {selectedVenue === ALL_VENUES_VALUE ? "All Venues" : selectedVenue} - {currentMonthName} {currentYear}
@@ -560,11 +556,11 @@ export function VenueAvailability() {
             </div>
           </div>
 
-          <div className="p-8">
+          <div className="p-3 sm:p-8">
             {/* Day Headers */}
             <div className="grid grid-cols-7 gap-1 sm:gap-2 mb-3">
               {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((day) => (
-                <div key={day} className="text-center py-3 font-black text-[10px] text-zinc-500 dark:text-zinc-400 uppercase tracking-wider bg-zinc-100 dark:bg-zinc-950 rounded-xl">
+                <div key={day} className="text-center py-2 sm:py-3 font-black text-xs text-zinc-500 dark:text-zinc-400 uppercase tracking-wider bg-zinc-100 dark:bg-zinc-950 rounded-xl">
                   {day}
                 </div>
               ))}
@@ -589,7 +585,7 @@ export function VenueAvailability() {
                     aria-label={`${currentMonthName} ${day}, ${currentYear}: ${bookings.length} event${bookings.length === 1 ? "" : "s"}`}
                     disabled={!hasBookings}
                     onClick={() => hasBookings && setSelectedDayBookings(bookings)}
-                    className={`aspect-square rounded-2xl p-1 sm:p-3 text-left transition-colors duration-150 group relative border bg-white dark:bg-zinc-950/60 shadow-sm ${
+                    className={`aspect-square min-w-0 overflow-visible rounded-xl sm:rounded-2xl p-1 sm:p-3 text-left transition-colors duration-150 group relative border bg-white dark:bg-zinc-950/60 shadow-sm ${
                       hasBookings
                         ? hasApproved && hasPending
                           ? "border-zinc-200 dark:border-zinc-800 border-l-4 border-l-[#C99700] cursor-pointer"
@@ -600,22 +596,25 @@ export function VenueAvailability() {
                     }`}
                   >
                     <div className="flex flex-col h-full">
-                      <span className={`text-sm font-bold mb-1 ${
-                         hasBookings ? "text-zinc-900 dark:text-zinc-100" : "text-zinc-400 dark:text-zinc-500"
+                      <span className={`text-xs sm:text-sm font-bold sm:mb-1 ${
+                         hasBookings ? "text-zinc-900 dark:text-zinc-100" : "text-zinc-600 dark:text-zinc-400"
                       }`}>
                         {day}
                       </span>
                       {hasBookings && (
                         <div className="flex-1 flex flex-col justify-center items-center">
-                          <div className="flex gap-1 mb-1">
+                          <div className="hidden sm:flex gap-1 mb-1">
                             {hasApproved && (
-                              <div className="w-2 h-2 bg-emerald-500 rounded-full"></div>
+                              <div className="w-2 h-2 bg-success rounded-full"></div>
                             )}
                             {hasPending && (
-                              <div className="w-2 h-2 bg-amber-500 rounded-full"></div>
+                              <div className="w-2 h-2 bg-gold rounded-full"></div>
                             )}
                           </div>
-                          <span className="text-xs font-bold text-zinc-700 dark:text-zinc-300">
+                          <span className="sm:hidden rounded-full bg-zinc-100 px-1.5 text-xs font-bold text-zinc-800 dark:bg-zinc-800 dark:text-zinc-200">
+                            {bookings.length}
+                          </span>
+                          <span className="hidden sm:inline text-xs font-bold text-zinc-700 dark:text-zinc-300">
                             {bookings.length} event{bookings.length > 1 ? 's' : ''}
                           </span>
                         </div>
@@ -624,7 +623,7 @@ export function VenueAvailability() {
 
                     {/* Tooltip on hover */}
                     {hasBookings && (
-                      <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 hidden group-hover:block z-10">
+                      <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 hidden sm:group-hover:block z-10">
                           <div className="bg-zinc-950 text-zinc-100 text-xs rounded-lg p-3 shadow-xl min-w-[200px]">
                           <p className="font-bold mb-2 border-b border-slate-700 pb-2">
                             {currentMonthName} {day}, {currentYear}
@@ -651,24 +650,7 @@ export function VenueAvailability() {
               })}
             </div>
 
-            {/* Calendar Legend */}
-            <div className="mt-8 pt-6 border-t border-zinc-200 dark:border-zinc-800">
-              <p className="text-[10px] font-black text-zinc-400 dark:text-zinc-500 uppercase tracking-wider mb-4">Legend:</p>
-              <div className="flex gap-8 text-sm">
-                <div className="flex items-center gap-2">
-                  <span className="w-4 h-4 bg-emerald-50 border-2 border-emerald-300 rounded"></span>
-                  <span className="text-zinc-500 dark:text-zinc-400 font-medium">Approved Booking</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="w-4 h-4 bg-amber-50 border-2 border-amber-300 rounded"></span>
-                  <span className="text-zinc-500 dark:text-zinc-400 font-medium">Pending Approval</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="w-4 h-4 bg-zinc-200 dark:bg-zinc-900 border-2 border-zinc-200 dark:border-zinc-800 rounded"></span>
-                  <span className="text-zinc-500 dark:text-zinc-400 font-medium">Available</span>
-                </div>
-              </div>
-            </div>
+            <Legend />
           </div>
         </div>
       )}

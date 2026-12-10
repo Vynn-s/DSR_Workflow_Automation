@@ -11,7 +11,9 @@ const { errorHandler } = require("./middleware/errorHandler") as typeof import("
 
 const app = express();
 const port = Number(process.env.PORT) || 3000;
-const frontendUrl = process.env.FRONTEND_URL?.trim();
+const frontendUrl = process.env.FRONTEND_URL?.trim().replace(/\/+$/, "");
+
+app.set("trust proxy", 1);
 
 app.get('/health', (_req, res) => {
 	res.status(200).json({
@@ -57,6 +59,9 @@ app.get("/api/health", (_req, res) => {
 });
 
 app.use("/api", routes);
+app.use("/api", (_req, res) => {
+	res.status(404).json({ error: { message: "Not found", statusCode: 404 } });
+});
 app.use(errorHandler);
 
 app.listen(port);

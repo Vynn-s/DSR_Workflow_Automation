@@ -162,7 +162,6 @@ export async function getVenues(req: Request, res: Response, next: NextFunction)
 				 FROM "Venue" v
 				 LEFT JOIN "VenueMinistry" vm ON vm."venueId" = v.id
 				 LEFT JOIN "Ministry" m ON m.id = vm."ministryId"
-				 WHERE v.status = 'ACTIVE'
 				 ORDER BY v.name ASC, vm.id ASC NULLS LAST`,
 			);
 
@@ -237,12 +236,14 @@ export async function getVenues(req: Request, res: Response, next: NextFunction)
 				});
 			}
 
-			venueMap.get(row.id).authorizedMinistries.push({
-				id: row.venue_ministry_id,
-				venueId: row.venue_ministry_venue_id,
-				ministryId: row.venue_ministry_ministry_id,
-				ministry: row.ministry_id ? { id: row.ministry_id, name: row.ministry_name } : null,
-			});
+			if (row.venue_ministry_id) {
+				venueMap.get(row.id).authorizedMinistries.push({
+					id: row.venue_ministry_id,
+					venueId: row.venue_ministry_venue_id,
+					ministryId: row.venue_ministry_ministry_id,
+					ministry: row.ministry_id ? { id: row.ministry_id, name: row.ministry_name } : null,
+				});
+			}
 		}
 
 		return res.json({ venues: Array.from(venueMap.values()) });
@@ -278,7 +279,7 @@ export async function getVenueById(req: Request, res: Response, next: NextFuncti
 			`SELECT id, "eventName", "startDateTime", "endDateTime", status 
 			 FROM "VenueRequest" 
 			 WHERE "venueId" = $1 
-			 AND status IN ('PENDING', 'SECRETARY_REVIEW', 'PRIEST_REVIEW', 'APPROVED')
+			 AND status NOT IN ('REJECTED', 'DRAFT')
 			 AND "endDateTime" > NOW()
 			 ORDER BY "startDateTime" ASC
 			 LIMIT 20`,

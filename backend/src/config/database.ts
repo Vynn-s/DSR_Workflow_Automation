@@ -16,6 +16,14 @@ if (!connectionString) {
 export const pool = new Pool({
   connectionString,
   ssl: { rejectUnauthorized: false },
+  max: 10,
+  idleTimeoutMillis: 30000,
+  connectionTimeoutMillis: 10000,
+});
+
+// Idle-client errors would otherwise crash the process.
+pool.on("error", (err) => {
+  console.error("Unexpected PostgreSQL pool error:", err);
 });
 
 const adapter = new PrismaPg(pool);

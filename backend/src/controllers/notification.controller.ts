@@ -5,7 +5,7 @@ const { AppError } = require("../middleware/errorHandler") as typeof import("../
 
 const listQuerySchema = z.object({
   limit: z.coerce.number().int().positive().max(100).optional(),
-  unreadOnly: z.coerce.boolean().optional(),
+  unreadOnly: z.enum(["true", "false"]).transform((v) => v === "true").optional(),
 });
 
 const notificationIdParamsSchema = z.object({

@@ -1,5 +1,5 @@
 import type { NextFunction, Request, Response } from "express";
-import { randomBytes, randomUUID } from "crypto";
+import { randomBytes, randomInt, randomUUID } from "crypto";
 import { z } from "zod";
 import {
 	AdminAddUserToGroupCommand,
@@ -116,7 +116,12 @@ function generateTemporaryPassword(): string {
 		chars.push(pick(alphabet));
 	}
 
-	return chars.sort(() => Math.random() - 0.5).join("");
+	for (let i = chars.length - 1; i > 0; i--) {
+		const j = randomInt(i + 1);
+		[chars[i], chars[j]] = [chars[j], chars[i]];
+	}
+
+	return chars.join("");
 }
 
 function getUserAttributeValue(attributes: Array<{ Name?: string; Value?: string }> | undefined, attributeName: string): string | null {
@@ -243,7 +248,6 @@ async function upsertUserFromCognito(client: import("pg").PoolClient, user: Cogn
 		 VALUES ($1, $2, $3, $4, NULL, NOW(), NOW())
 		 ON CONFLICT (email) DO UPDATE SET
 		 	name = EXCLUDED.name,
-		 	role = EXCLUDED.role,
 		 	"updatedAt" = NOW()`,
 		[randomUUID(), user.email, user.name, user.role],
 	);
@@ -319,6 +323,18 @@ async function deleteCognitoUser(email: string) {
 				Username: email,
 			}),
 		);
+	} catch (error: any) {
+		// Already gone from Cognito: nothing left to delete.
+		if (error?.name === "UserNotFoundException") {
+			return;
+		}
+		throw error;
+	}
+}
+
+async function rollbackCognitoUser(email: string) {
+	try {
+		await deleteCognitoUser(email);
 	} catch (error) {
 		console.error(`Failed to roll back Cognito user for ${email}:`, error);
 	}
@@ -466,6 +482,13 @@ export async function createAdminUser(req: Request, res: Response, next: NextFun
 			throw new AppError("A user with that email already exists", 409);
 		}
 
+		if (ministryId) {
+			const ministryResult = await client.query(`SELECT id FROM "Ministry" WHERE id = $1`, [ministryId]);
+			if (ministryResult.rows.length === 0) {
+				throw new AppError("Ministry not found", 400);
+			}
+		}
+
 		await getCognitoClient().send(
 			new AdminCreateUserCommand({
 				UserPoolId: config.cognitoUserPoolId,
@@ -518,13 +541,13 @@ export async function createAdminUser(req: Request, res: Response, next: NextFun
 		const mappedError = mapCognitoCreateUserError(error);
 		if (mappedError) {
 			if (req.body?.email && cognitoUserCreated) {
-				await deleteCognitoUser(req.body.email);
+				await rollbackCognitoUser(req.body.email);
 			}
 			return next(mappedError);
 		}
 
 		if (req.body?.email && cognitoUserCreated) {
-			await deleteCognitoUser(req.body.email);
+			await rollbackCognitoUser(req.body.email);
 		}
 		return next(error);
 	} finally {
@@ -563,6 +586,17 @@ export async function updateAdminUserRole(req: Request, res: Response, next: Nex
 
 		const user = userResult.rows[0] as { id: string; email: string; role: AdminUserRole };
 		const nextRole = parsedBody.data.role;
+
+		if (user.id === req.user.id || user.email === req.user.email) {
+			throw new AppError("You cannot change your own role", 400);
+		}
+
+		if (user.role === "ADMIN" && nextRole !== "ADMIN") {
+			const adminCount = await client.query(`SELECT COUNT(*)::int AS count FROM "User" WHERE role = 'ADMIN'`);
+			if (Number(adminCount.rows[0]?.count ?? 0) <= 1) {
+				throw new AppError("Cannot demote the last remaining admin", 400);
+			}
+		}
 
 		try {
 			await client.query(

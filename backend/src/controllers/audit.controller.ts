@@ -18,9 +18,21 @@ type AuditQueryFilters = {
 
 type AuditStatsFilters = Omit<AuditQueryFilters, "page" | "limit">;
 
+// Date-only values (YYYY-MM-DD) are Manila calendar days; dateTo gets +1 day so the filter stays exclusive but includes that day.
+function manilaDay(dayOffset: number) {
+	return (value: unknown) => {
+		if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
+			const date = new Date(`${value}T00:00:00+08:00`);
+			date.setUTCDate(date.getUTCDate() + dayOffset);
+			return date;
+		}
+		return value;
+	};
+}
+
 const auditQuerySchema = z.object({
-	dateFrom: z.coerce.date().optional(),
-	dateTo: z.coerce.date().optional(),
+	dateFrom: z.preprocess(manilaDay(0), z.coerce.date().optional()),
+	dateTo: z.preprocess(manilaDay(1), z.coerce.date().optional()),
 	action: z.string().min(1).optional(),
 	role: z.enum(["REQUESTER", "APPROVER", "ADMIN"]).optional(),
 	venueId: z.string().min(1).optional(),
@@ -395,13 +407,26 @@ export async function getAuditStats(req: Request, res: Response, next: NextFunct
 			statsValues,
 		);
 
+		// The weekly series covers the last 6 weeks regardless of the month window.
+		const weeklyEnd = startOfWeek(new Date());
+		weeklyEnd.setDate(weeklyEnd.getDate() + 7);
+		const weeklyStart = new Date(weeklyEnd);
+		weeklyStart.setDate(weeklyStart.getDate() - 6 * 7);
+		const weeklyValues: Array<string | number | Date> = [weeklyStart, weeklyEnd];
+		const weeklyFilterClause = buildAuditFilterClauses(
+			{ ...filters, dateFrom: undefined, dateTo: undefined },
+			weeklyValues,
+			{ includeAction: true },
+		);
 		const weeklyLogsResult = await client.query(
-			`${filteredBaseCte}
-			SELECT fr."createdAt" AS created_at
-			FROM filtered_rows fr
-			WHERE fr.action = 'REQUEST_CREATED'
-			ORDER BY fr."createdAt" ASC`,
-			statsValues,
+			`SELECT al."createdAt" AS created_at
+			FROM "AuditLog" al
+			JOIN "User" u ON al."performedById" = u.id
+			LEFT JOIN "VenueRequest" vr ON al."requestId" = vr.id
+			WHERE al."createdAt" >= $1 AND al."createdAt" < $2${weeklyFilterClause}
+				AND al.action = 'REQUEST_CREATED'
+			ORDER BY al."createdAt" ASC`,
+			weeklyValues,
 		);
 
 		const summaryRow = summaryResult.rows[0] ?? {};

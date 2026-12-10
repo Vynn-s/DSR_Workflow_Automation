@@ -98,6 +98,9 @@ function buildWhereClause(
 	if (filters.action) {
 		values.push(filters.action);
 		clauses.push(`al.action = $${values.length}`);
+	} else {
+		// DSS previews are logged per evaluation and hidden in the UI; leave them out so paging and totals add up.
+		clauses.push(`al.action <> 'DSS_EVALUATION'`);
 	}
 
 	if (filters.role) {

@@ -1210,9 +1210,9 @@ export function AdminDashboard() {
             </div>
           </div>
 
-          <div className="mt-5 grid gap-4 xl:grid-cols-[minmax(0,1.05fr)_minmax(360px,0.95fr)]">
+          <div className="mt-5 grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1.05fr)_minmax(360px,0.95fr)]">
             <div className="rounded-2xl border border-[#0F3B8C]/20 bg-white/88 p-4 dark:border-zinc-800 dark:bg-zinc-950/70">
-              <div className="flex items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
                 <span className="rounded-full bg-[#0F3B8C]/10 px-3 py-1 text-xs font-bold text-[#0F3B8C] dark:text-blue-300">Priority action today</span>
                 <span className="text-[10px] font-black uppercase tracking-wider text-zinc-400 dark:text-zinc-500">Avg approval: {insights.efficiency.avgApprovalTime}</span>
               </div>

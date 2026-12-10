@@ -19,6 +19,12 @@ interface Notification {
   read: boolean;
 }
 
+// Server titles say "DSR request …"; DSR is an internal term, so drop it on display.
+function displayTitle(title: string) {
+  const t = title.replace(/^DSR\s+/i, "");
+  return t.charAt(0).toUpperCase() + t.slice(1);
+}
+
 function formatDate(value: string) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "Unknown date";
@@ -180,7 +186,7 @@ export function NotificationCenter() {
                     <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between mb-2">
                       <div className="flex-1">
                         <div className="flex items-center gap-2 mb-1">
-                          <h3 className={`${notification.read ? "font-medium" : "font-bold"} text-zinc-900 dark:text-zinc-100`}>{notification.title}</h3>
+                          <h3 className={`${notification.read ? "font-medium" : "font-bold"} text-zinc-900 dark:text-zinc-100`}>{displayTitle(notification.title)}</h3>
                           {!notification.read && <span className="rounded-full bg-blue-700 px-2 py-0.5 text-xs font-semibold text-white dark:bg-blue-300 dark:text-zinc-900">New</span>}
                         </div>
                         <p className="text-sm text-zinc-600 dark:text-zinc-300">{notification.message}</p>
@@ -204,12 +210,12 @@ export function NotificationCenter() {
                         </Button>
                       )}
                       {!notification.read && (
-                        <Button variant="ghost" size="sm" onClick={() => markAsRead(notification.id)} aria-label={`Mark notification "${notification.title}" as read`} className="text-blue-700 dark:text-blue-300">
+                        <Button variant="ghost" size="sm" onClick={() => markAsRead(notification.id)} aria-label={`Mark notification "${displayTitle(notification.title)}" as read`} className="text-blue-700 dark:text-blue-300">
                           <Check />
                           Mark as read
                         </Button>
                       )}
-                      <Button variant="ghost" size="sm" onClick={() => deleteNotification(notification.id)} aria-label={`Delete notification "${notification.title}"`} className="text-red-700 dark:text-red-400">
+                      <Button variant="ghost" size="sm" onClick={() => deleteNotification(notification.id)} aria-label={`Delete notification "${displayTitle(notification.title)}"`} className="text-red-700 dark:text-red-400">
                         <Trash2 />
                         Delete
                       </Button>

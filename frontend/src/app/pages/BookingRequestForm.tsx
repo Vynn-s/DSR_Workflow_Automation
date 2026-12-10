@@ -58,6 +58,7 @@ interface DssRuleResult {
   ruleName: string;
   passed: boolean;
   message: string;
+  required?: boolean;
 }
 
 interface DssConflictDetail {
@@ -1170,7 +1171,12 @@ export function BookingRequestForm() {
     missingFields.length > 0 ? `Fill in: ${missingFields.join(", ")}.` : null,
     endTimeError,
     signatures.some((signature) => signature.required && !signature.priestId) ? "Please select a priest signatory for each required signature." : null,
-    ...failedRules.map((rule) => rule.message),
+    // Only blocking checks belong here; optional ones (e.g. the attachment) are advice, not blockers.
+    ...failedRules
+      .filter((rule) => rule.required !== false && rule.ruleName !== "checkAttachmentSupport")
+      .map((rule) => rule.ruleName === "checkAdvanceNotice"
+        ? `Pick a date at least 3 days from today (earliest: ${formatDisplayDate(earliestDateString)}).`
+        : rule.message),
     dssError,
   ].filter((value): value is string => Boolean(value));
   const submitDisabled = isSubmitting || isLoadingDraft || dssChecking || !canProceed;

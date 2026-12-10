@@ -1203,7 +1203,7 @@ export function AdminDashboard() {
                   <div key={String(label)} className="rounded-2xl border border-white/70 bg-white/85 p-3 shadow-sm dark:border-zinc-800 dark:bg-zinc-950/70">
                     <SignalIcon className={`h-4 w-4 ${String(tone)}`} />
                     <p className="mt-2 text-[9px] font-black uppercase tracking-wider text-zinc-400 dark:text-zinc-500">{String(label)}</p>
-                    <p className="mt-0.5 text-lg font-black text-zinc-900 dark:text-zinc-100">{String(value)}</p>
+                    <p className="mt-0.5 text-lg font-black text-zinc-900 dark:text-zinc-100">{analyticsLoading ? "…" : String(value)}</p>
                   </div>
                 );
               })}
@@ -1218,9 +1218,9 @@ export function AdminDashboard() {
               </div>
               <p className="mt-3 text-base font-semibold leading-relaxed text-zinc-800 dark:text-zinc-100">{adminPriorityAction}</p>
               <div className="mt-4 grid gap-3 sm:grid-cols-3">
-                <div className="rounded-xl bg-[#00A859]/10 p-3"><p className="text-[9px] font-black uppercase text-[#00A859]">Approval rate</p><p className="mt-1 text-xl font-black text-zinc-900 dark:text-zinc-100">{insights.efficiency.approvalRate}</p></div>
-                <div className="rounded-xl bg-red-500/10 p-3"><p className="text-[9px] font-black uppercase text-red-500">Conflicts</p><p className="mt-1 text-xl font-black text-zinc-900 dark:text-zinc-100">{auditStats?.totalConflictsDetected ?? 0}</p></div>
-                <div className="rounded-xl bg-[#B45309]/10 p-3"><p className="text-[9px] font-black uppercase text-[#92400E] dark:text-amber-300">Over 48h</p><p className="mt-1 text-xl font-black text-zinc-900 dark:text-zinc-100">{pendingOver48Hours.length}</p></div>
+                <div className="rounded-xl bg-[#00A859]/10 p-3"><p className="text-[9px] font-black uppercase text-[#00A859]">Approval rate</p><p className="mt-1 text-xl font-black text-zinc-900 dark:text-zinc-100">{analyticsLoading ? "…" : insights.efficiency.approvalRate}</p></div>
+                <div className="rounded-xl bg-red-500/10 p-3"><p className="text-[9px] font-black uppercase text-red-500">Conflicts</p><p className="mt-1 text-xl font-black text-zinc-900 dark:text-zinc-100">{analyticsLoading ? "…" : auditStats?.totalConflictsDetected ?? 0}</p></div>
+                <div className="rounded-xl bg-[#B45309]/10 p-3"><p className="text-[9px] font-black uppercase text-[#92400E] dark:text-amber-300">Over 48h</p><p className="mt-1 text-xl font-black text-zinc-900 dark:text-zinc-100">{analyticsLoading ? "…" : pendingOver48Hours.length}</p></div>
               </div>
             </div>
 
@@ -1763,7 +1763,7 @@ export function AdminDashboard() {
                               aria-label={`New role for ${user.name}`}
                               value={userRoleDrafts[user.id] ?? user.role}
                               onChange={(e) => setUserRoleDrafts((current) => ({ ...current, [user.id]: e.target.value as UserRoleOption }))}
-                              className="w-full rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-zinc-100 focus:border-[#0F3B8C] focus:outline-none focus:ring-2 focus:ring-[#0F3B8C]/30"
+                              className="w-full min-w-[170px] rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-zinc-100 focus:border-[#0F3B8C] focus:outline-none focus:ring-2 focus:ring-[#0F3B8C]/30"
                             >
                               <option value="REQUESTER">Requester</option>
                               <option value="PARISH_SECRETARY">Parish Secretary</option>

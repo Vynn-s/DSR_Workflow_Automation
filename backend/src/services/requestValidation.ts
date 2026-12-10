@@ -142,7 +142,15 @@ export async function validateSubmission(client: PoolClient, input: SubmissionIn
 
 	if (!dssDecision.canProceed) {
 		console.error("DSS evaluation failed - decision:", dssDecision);
-		throw new AppError(`DSS evaluation failed: ${dssDecision.recommendation}`, 400);
+		// Show requesters the failed checks in plain words, not internal rule names or ids.
+		const reasons = dssDecision.results
+			.filter((result) => result.required && !result.passed)
+			.map((result) =>
+				result.ruleName === "checkMinistryAuthorization"
+					? "Your ministry is not authorized to book this venue."
+					: result.message,
+			);
+		throw new AppError(`This request can't be submitted yet. ${reasons.join(" ")}`, 400);
 	}
 
 	return { ministryId, ministryName, dssDecision };

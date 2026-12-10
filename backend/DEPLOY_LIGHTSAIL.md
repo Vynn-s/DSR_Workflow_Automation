@@ -6,7 +6,7 @@ Prerequisites
 - AWS account with Lightsail permissions
 - Docker installed locally
 - (Optional) Docker Hub account to host the image, or push directly to your Lightsail instance
-- Your `backend/.env` configured with `DATABASE_URL`, `COGNITO_*`, and `FRONTEND_URL`
+- Your `backend/.env` configured with `DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and `FRONTEND_URL`
 
 Steps — Build and test locally
 

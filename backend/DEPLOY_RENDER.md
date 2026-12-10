@@ -18,15 +18,13 @@ This backend is already Dockerized, so moving it to Render is mostly a matter of
    - Health check path: `/api/health`
 4. Set these environment variables in the Render dashboard:
    - `DATABASE_URL`
-   - `COGNITO_USER_POOL_ID`
-   - `COGNITO_CLIENT_ID`
-   - `AWS_REGION`
+   - `SUPABASE_URL` = Supabase project URL (Project Settings → API)
+   - `SUPABASE_SERVICE_ROLE_KEY` = the secret (service_role) key; it lets the backend verify logins and create users, so never put it in the frontend
    - `FRONTEND_URL` = `https://dsr-workflow-automation-frontend.vercel.app`
    - `NODE_ENV` = `production`
-   - `AWS_ACCESS_KEY_ID` = AWS IAM access key that can delete Cognito users
-   - `AWS_SECRET_ACCESS_KEY` = matching AWS IAM secret key
 
-   The Cognito credentials are required for admin user deletes to sync from the backend to Cognito. Without them, the database delete will succeed but Cognito will not be updated.
+   Use the direct database connection string (`db.<project-ref>.supabase.co:5432`) for `DATABASE_URL`.
+   On Vercel, set `VITE_API_URL`, `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` (the publishable/anon key), then redeploy.
 
 ## After deployment
 

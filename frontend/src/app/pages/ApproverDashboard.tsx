@@ -245,9 +245,22 @@ export function ApproverDashboard() {
 
   const { isLoading: authLoading } = useAuth();
 
-  const handleDownloadAttachment = (attachment: Attachment) => {
+  const handleDownloadAttachment = async (requestId: string, index: number, attachment: Attachment) => {
+    // Lists omit file data to stay fast; fetch it for this one request.
+    let dataUrl: string | undefined;
+    try {
+      const detail = await api.get<{ attachments?: Attachment[] }>(`/requests/${requestId}`);
+      // Older seed rows link to a file instead of embedding it.
+      dataUrl = detail.attachments?.[index]?.dataUrl ?? (detail.attachments?.[index] as { url?: string } | undefined)?.url;
+    } catch {
+      dataUrl = undefined;
+    }
+    if (!dataUrl) {
+      setActionError(`Unable to download ${attachment.name}. Please try again.`);
+      return;
+    }
     const link = document.createElement("a");
-    link.href = attachment.dataUrl;
+    link.href = dataUrl;
     link.download = attachment.name;
     document.body.appendChild(link);
     link.click();
@@ -782,7 +795,7 @@ export function ApproverDashboard() {
                       Attached Documents ({selectedRequest.attachments.length})
                     </h3>
                     <div className="space-y-2">
-                      {selectedRequest.attachments.map((attachment) => (
+                      {selectedRequest.attachments.map((attachment, attachmentIndex) => (
                         <div 
                           key={attachment.id} 
                           className="flex items-center justify-between p-3 bg-zinc-50 dark:bg-[#18181b] border border-zinc-200 dark:border-zinc-800 rounded-xl hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-zinc-100 transition-colors duration-150"
@@ -801,7 +814,7 @@ export function ApproverDashboard() {
                             </div>
                           </div>
                           <button 
-                            onClick={() => handleDownloadAttachment(attachment)}
+                            onClick={() => void handleDownloadAttachment(selectedRequest.id, attachmentIndex, attachment)}
                             className="flex items-center gap-1 px-3 py-1.5 text-xs font-bold text-[#00A859] hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-zinc-100 rounded-md transition-colors duration-150"
                           >
                             <Download className="w-3.5 h-3.5" />

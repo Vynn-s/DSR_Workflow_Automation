@@ -1,4 +1,6 @@
+import { useEffect } from "react";
 import { Navigate, Outlet, useLocation } from "react-router";
+import { toast } from "sonner";
 import { useAuth } from "../context/AuthContext";
 
 interface ProtectedRouteProps {
@@ -26,8 +28,9 @@ export function isPathAllowedForRole(path: string, role: string): boolean {
 
 function LoadingSpinner() {
   return (
-    <div className="flex min-h-screen items-center justify-center">
-      <div className="h-10 w-10 animate-spin rounded-full border-4 border-slate-300 border-t-slate-900" />
+    <div role="status" className="flex min-h-screen items-center justify-center bg-white dark:bg-[#030712]">
+      <div className="h-10 w-10 animate-spin rounded-full border-4 border-zinc-300 border-t-zinc-900 motion-reduce:animate-none dark:border-zinc-700 dark:border-t-zinc-100" />
+      <span className="sr-only">Loading…</span>
     </div>
   );
 }
@@ -45,10 +48,17 @@ export function ProtectedRoute({ allowedRoles }: ProtectedRouteProps) {
   }
 
   if (!allowedRoles.includes(user.role)) {
-    return <Navigate to={roleDashboards[user.role] ?? "/login"} replace />;
+    return <NoAccessRedirect to={roleDashboards[user.role] ?? "/login"} />;
   }
 
   return <Outlet />;
+}
+
+function NoAccessRedirect({ to }: { to: string }) {
+  useEffect(() => {
+    toast.info("That page isn't available for your role, so we brought you to your dashboard.", { id: "no-access" });
+  }, []);
+  return <Navigate to={to} replace />;
 }
 
 export default ProtectedRoute;

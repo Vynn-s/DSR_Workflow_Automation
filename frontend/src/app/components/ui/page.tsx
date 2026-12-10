@@ -41,11 +41,28 @@ export function EmptyState({ icon: Icon, title, description, action }: { icon: L
   return (
     <div className="flex flex-col items-center justify-center rounded-3xl border border-dashed border-zinc-200 bg-white/70 p-10 text-center dark:border-zinc-800 dark:bg-zinc-950/50 animate-in fade-in duration-200 motion-reduce:animate-none">
       <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-zinc-100 dark:bg-zinc-900">
-        <Icon className="h-10 w-10 text-zinc-400" />
+        <Icon className="h-10 w-10 text-zinc-500 dark:text-zinc-400" aria-hidden="true" />
       </div>
       <h3 className="text-sm font-medium text-zinc-900 dark:text-zinc-100">{title}</h3>
-      <p className="mt-1 max-w-sm text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">{description}</p>
+      <p className="mt-1 max-w-sm text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">{description}</p>
       {action ? <div className="mt-5">{action}</div> : null}
+    </div>
+  );
+}
+
+export function ErrorState({ message, onRetry }: { message: string; onRetry?: () => void }) {
+  return (
+    <div role="alert" className="flex flex-col items-start gap-3 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-800 sm:flex-row sm:items-center sm:justify-between dark:border-red-500/20 dark:bg-red-500/10 dark:text-red-200">
+      <p>{message}</p>
+      {onRetry ? (
+        <button
+          type="button"
+          onClick={onRetry}
+          className="shrink-0 rounded-lg border border-red-300 bg-white px-3 py-1.5 text-xs font-semibold text-red-800 hover:bg-red-100 dark:border-red-500/30 dark:bg-transparent dark:text-red-200 dark:hover:bg-red-500/20"
+        >
+          Try again
+        </button>
+      ) : null}
     </div>
   );
 }

@@ -146,6 +146,9 @@
   --color-input-background: var(--input-background);
   --color-switch-background: var(--switch-background);
   --color-ring: var(--ring);
+  --color-brand: var(--cathedral-blue);
+  --color-success: var(--cathedral-green);
+  --color-gold: var(--cathedral-gold);
   --color-chart-1: var(--chart-1);
   --color-chart-2: var(--chart-2);
   --color-chart-3: var(--chart-3);
@@ -297,8 +300,15 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):focus,
 select:focus,
 textarea:focus {
   border-color: #0F3B8C;
-  box-shadow: 0 0 0 2px rgb(15 59 140 / 0.25);
+  box-shadow: 0 0 0 3px rgb(15 59 140 / 0.35);
   outline: none;
+}
+
+.dark input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):focus,
+.dark select:focus,
+.dark textarea:focus {
+  border-color: #60a5fa;
+  box-shadow: 0 0 0 3px rgb(96 165 250 / 0.35);
 }
 
 .dark input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
@@ -383,4 +393,13 @@ input[type="reset"] {
 button svg,
 a svg {
   flex-shrink: 0;
+}
+
+/* One visible keyboard focus ring for every control. Unlayered so it wins over `outline-none` utilities. */
+:where(a, button, [role="button"], [role="tab"], [tabindex]:not([tabindex="-1"]), summary):focus-visible {
+  outline: 2px solid #0F3B8C;
+  outline-offset: 2px;
+}
+.dark :where(a, button, [role="button"], [role="tab"], [tabindex]:not([tabindex="-1"]), summary):focus-visible {
+  outline-color: #60a5fa;
 }
